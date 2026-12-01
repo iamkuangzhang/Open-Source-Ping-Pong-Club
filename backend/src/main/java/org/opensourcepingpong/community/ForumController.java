@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -148,6 +149,17 @@ public class ForumController {
         p.content as post_content, p.status as post_status
         """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.status=?",
         "r.created_at desc, r.id desc", page, size, status.name());
+  }
+
+  @GetMapping("/admin/forum/reports/summary")
+  ApiResponse<Map<String, Long>> reportSummary(@AuthenticationPrincipal AuthPrincipal principal) {
+    authorization.require(principal.userId(), Permission.FORUM_MODERATE);
+    Map<String, Long> counts = new LinkedHashMap<>();
+    for (ReportStatus status : ReportStatus.values()) {
+      long count = jdbc.queryForObject("select count(*) from forum_reports where status=?", Long.class, status.name());
+      counts.put(status.name(), count);
+    }
+    return ApiResponse.ok(counts);
   }
 
   @PutMapping("/admin/forum/reports/{reportId}")

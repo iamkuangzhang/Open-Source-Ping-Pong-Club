@@ -285,8 +285,10 @@ export const useAppStore = defineStore('app', {
     forumReportsPages: 1,
     forumReportsTotal: 0,
     forumReportsStatus: 'idle' as SectionStatus,
+    forumReportCounts: { PENDING: 0, HIDDEN: 0, DISMISSED: 0 } as Record<ForumReportStatus, number>,
     forumModerateAccess: false,
     forumModerateChecked: false,
+    forumModerateError: '' as '' | 'FORBIDDEN' | 'UNAUTHORIZED' | 'NETWORK',
     competitionsStatus: 'idle' as SectionStatus,
     leaderboardStatus: 'idle' as SectionStatus,
     announcementsStatus: 'idle' as SectionStatus,
@@ -351,8 +353,10 @@ export const useAppStore = defineStore('app', {
       this.adminAccess = false
       this.forumModerateAccess = false
       this.forumModerateChecked = false
+      this.forumModerateError = ''
       this.forumReports = []
       this.forumReportsStatus = 'idle'
+      this.forumReportCounts = { PENDING: 0, HIDDEN: 0, DISMISSED: 0 }
       this.forumReport = null
       this.forumPost = null
       this.forumPostStatus = 'idle'
@@ -870,16 +874,29 @@ export const useAppStore = defineStore('app', {
         this.forumReportsStatus = this.forumReports.length ? 'success' : 'empty'
         this.forumModerateAccess = true
         this.forumModerateChecked = true
+        this.forumModerateError = ''
       } catch (error) {
         const apiError = error as ApiError
         this.forumReports = []
         this.forumReportsStatus = 'error'
-        if (apiError.statusCode === 403) {
-          this.forumModerateAccess = false
-          this.forumModerateChecked = true
-        }
+        this.forumModerateAccess = false
+        this.forumModerateChecked = true
+        this.forumModerateError = apiError.statusCode === 403 ? 'FORBIDDEN'
+          : apiError.statusCode === 401 ? 'UNAUTHORIZED' : 'NETWORK'
         console.error('[forum-reports] load failed', error)
         throw error
+      }
+    },
+    async loadForumReportSummary() {
+      try {
+        const counts = await api.get<Record<ForumReportStatus, number>>('/admin/forum/reports/summary')
+        this.forumReportCounts = {
+          PENDING: Number(counts?.PENDING || 0),
+          HIDDEN: Number(counts?.HIDDEN || 0),
+          DISMISSED: Number(counts?.DISMISSED || 0)
+        }
+      } catch (error) {
+        console.error('[forum-reports] summary load failed', error)
       }
     },
     async reviewForumReport(reportId: string, action: 'HIDE' | 'DISMISS', note: string) {
@@ -889,6 +906,7 @@ export const useAppStore = defineStore('app', {
         await api.put(`/admin/forum/reports/${reportId}`, { action, note: note.trim() })
         this.success = action === 'HIDE' ? '已隐藏该内容，公开页面不再展示' : '已驳回该举报'
         await this.loadForumReports(this.forumReportsFilter, this.forumReportsPage)
+        await this.loadForumReportSummary()
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
@@ -898,13 +916,18 @@ export const useAppStore = defineStore('app', {
       if (!this.accessToken) {
         this.forumModerateAccess = false
         this.forumModerateChecked = true
+        this.forumModerateError = 'UNAUTHORIZED'
         return
       }
       try {
         await api.get<PageResult<ForumReport>>('/admin/forum/reports?size=1')
         this.forumModerateAccess = true
+        this.forumModerateError = ''
       } catch (error) {
-        if ((error as ApiError).statusCode === 403) this.forumModerateAccess = false
+        const apiError = error as ApiError
+        this.forumModerateAccess = false
+        this.forumModerateError = apiError.statusCode === 403 ? 'FORBIDDEN'
+          : apiError.statusCode === 401 ? 'UNAUTHORIZED' : 'NETWORK'
       } finally {
         this.forumModerateChecked = true
       }

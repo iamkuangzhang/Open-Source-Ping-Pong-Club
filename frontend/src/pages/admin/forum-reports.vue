@@ -20,27 +20,35 @@ const notes = reactive<Record<string, string>>({})
 const expandedId = ref('')
 const submittingId = ref('')
 
-const denied = computed(() => store.forumModerateChecked && !store.forumModerateAccess)
+const denied = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'FORBIDDEN')
+const loginRequired = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'UNAUTHORIZED')
+const loadFailed = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'NETWORK')
 const statusLabel = (status?: string) => ({ PENDING: '待处理', HIDDEN: '已隐藏', DISMISSED: '已驳回' } as Record<string, string>)[status || ''] || '未知'
 const postStatusLabel = (status?: string) => ({ PUBLISHED: '公开中', HIDDEN: '已隐藏', DELETED: '已删除' } as Record<string, string>)[status || ''] || '未知'
 const activeFilter = computed(() => store.forumReportsFilter)
 
 onLoad(async () => {
   store.initApi()
-  store.success = ''
-  store.error = ''
-  await store.loadForumReports('PENDING').catch(() => undefined)
+  await refresh('PENDING', 1)
 })
 
-async function switchFilter(status: ForumReportStatus) {
+async function refresh(status: ForumReportStatus = store.forumReportsFilter, page = store.forumReportsPage) {
+  store.success = ''
+  store.error = ''
   expandedId.value = ''
-  await store.loadForumReports(status, 1).catch(() => undefined)
+  await Promise.all([
+    store.loadForumReports(status, page).catch(() => undefined),
+    store.loadForumReportSummary()
+  ])
+}
+
+async function switchFilter(status: ForumReportStatus) {
+  await refresh(status, 1)
 }
 
 async function turnPage(page: number) {
   if (page < 1 || page > store.forumReportsPages) return
-  expandedId.value = ''
-  await store.loadForumReports(store.forumReportsFilter, page).catch(() => undefined)
+  await refresh(store.forumReportsFilter, page)
 }
 
 function toggle(reportId: string) {
@@ -91,14 +99,34 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
       action="返回社区"
       @action="go('/pages/community/index')"
     />
+    <EmptyState
+      v-else-if="loginRequired"
+      title="请先登录管理账号"
+      description="登录状态已失效，重新登录后再处理举报"
+      icon="info"
+      action="去登录"
+      @action="go('/pages/auth/login')"
+    />
+    <EmptyState
+      v-else-if="loadFailed"
+      title="暂时无法加载举报队列"
+      description="网络或服务暂时不可用，重试后将继续校验权限并加载数据"
+      icon="info"
+      action="重新加载"
+      @action="refresh()"
+    />
     <template v-else>
+      <view class="queue-summary">
+        <text class="queue-summary-text">举报总数 {{ store.forumReportCounts.PENDING + store.forumReportCounts.HIDDEN + store.forumReportCounts.DISMISSED }} · 待处理 {{ store.forumReportCounts.PENDING }}</text>
+        <button class="btn btn-text btn-small" @click="refresh()">刷新</button>
+      </view>
       <view class="segment report-filters" role="tablist">
         <button
           v-for="item in filters"
           :key="item.key"
           :class="['segment-item', { active: activeFilter === item.key }]"
           @click="switchFilter(item.key)"
-        >{{ item.label }}{{ activeFilter === item.key ? ` ${store.forumReportsTotal}` : '' }}</button>
+        >{{ item.label }} {{ store.forumReportCounts[item.key] }}</button>
       </view>
 
       <view v-if="store.success" class="notice notice-success">{{ store.success }}</view>
@@ -178,6 +206,8 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
 </template>
 
 <style scoped>
+.queue-summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .5rem; padding: 0 .25rem; }
+.queue-summary-text { color: #66706b; font-size: .8125rem; }
 .report-filters { margin-top: .5rem; }
 .report-list { margin-top: .85rem; }
 .report-card { margin-bottom: .85rem; padding: 1rem; background: #fff; border: 1px solid #e2e7e3; border-radius: .875rem; }
