@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.AuthorizationService;
@@ -27,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,9 +34,9 @@ import org.springframework.transaction.annotation.Propagation;
 
 /** Runs against the configured local PostgreSQL and rolls back every fixture. */
 @SpringBootTest
+@ActiveProfiles("test")
 @AutoConfigureMockMvc
 @Transactional
-@EnabledIfEnvironmentVariable(named = "SPRING_DATASOURCE_URL", matches = ".+")
 class MatchAdvancementIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired ScheduleService schedules;
