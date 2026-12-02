@@ -133,9 +133,19 @@ public class ForumController {
   ApiResponse<Map<String, Object>> reportStatus(@AuthenticationPrincipal AuthPrincipal principal,
       @PathVariable UUID reportId) {
     return ApiResponse.ok(one("""
-        select id, post_id, reason, status, created_at, reviewed_at
+        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
         from forum_reports where id=? and reporter_user_id=?
         """, "FORUM_REPORT_NOT_FOUND", reportId, principal.userId()));
+  }
+
+  @GetMapping("/forum/posts/{postId}/reports/me")
+  ApiResponse<Map<String, Object>> myReport(@AuthenticationPrincipal AuthPrincipal principal,
+      @PathVariable UUID postId) {
+    var rows = jdbc.queryForList("""
+        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
+        from forum_reports where post_id=? and reporter_user_id=?
+        """, postId, principal.userId());
+    return ApiResponse.ok(rows.isEmpty() ? null : rows.getFirst());
   }
 
   @GetMapping("/admin/forum/reports")
@@ -217,7 +227,8 @@ public class ForumController {
     args.add((page - 1L) * size);
     var items = jdbc.queryForList("select " + fields + source + " order by " + order + " limit ? offset ?",
         args.toArray());
-    return ApiResponse.ok(new Page(items, page, size, total, total / size + (total % size == 0 ? 0 : 1)));
+    long pages = Math.max(1, total / size + (total % size == 0 ? 0 : 1));
+    return ApiResponse.ok(new Page(items, page, size, total, pages));
   }
 
   private static BusinessException invalidPageOrCategory() {
