@@ -31,6 +31,7 @@ onLoad(async (query) => {
   if (!postId.value) return
   await store.loadForumPost(postId.value).catch(() => undefined)
   if (store.forumPostStatus === 'success') {
+    await store.loadMyForumReport(postId.value)
     await store.loadForumComments(postId.value).catch(() => undefined)
   }
 })
@@ -141,6 +142,8 @@ async function report() {
       <view v-if="store.forumReport" class="report-state">
         <text class="report-label">举报处理状态</text>
         <StatusBadge :status="store.forumReport.status" :label="reportLabel" />
+        <text v-if="store.forumReport.review_note" class="report-note">处理说明：{{ store.forumReport.review_note }}</text>
+        <text v-if="store.forumReport.reviewed_at" class="report-note">处理时间：{{ formatDate(store.forumReport.reviewed_at) }}</text>
       </view>
 
       <view class="section comment-section">
@@ -219,8 +222,9 @@ async function report() {
 .comment-body { display: block; margin-top: .3rem; color: #18201d; font-size: .875rem; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .comment-delete { min-height: 2rem; flex: 0 0 auto; margin: 0; padding: 0 .4rem; color: #923a36; background: transparent !important; font-size: .75rem; font-weight: 700; }
 .more { margin-top: .85rem; }
-.report-state { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1rem; padding: .7rem .875rem; background: #f5f7f5; border-radius: .6875rem; }
+.report-state { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; margin-top: 1rem; padding: .7rem .875rem; background: #f5f7f5; border-radius: .6875rem; }
 .report-label { color: #4c5853; font-size: .8125rem; font-weight: 700; }
+.report-note { color: #4c5853; font-size: .75rem; line-height: 1.5; }
 .comment-composer {
   position: fixed;
   right: 0;

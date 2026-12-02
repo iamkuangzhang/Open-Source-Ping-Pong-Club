@@ -800,6 +800,18 @@ export const useAppStore = defineStore('app', {
         if (apiError.statusCode !== 404) throw error
       }
     },
+    async loadMyForumReport(postId: string) {
+      if (!this.signedIn) {
+        this.forumReport = null
+        return
+      }
+      try {
+        this.forumReport = await api.get<ForumReport | null>(`/forum/posts/${postId}/reports/me`)
+      } catch (error) {
+        this.forumReport = null
+        console.error('[forum-report] my report load failed', error)
+      }
+    },
     async loadForumComments(postId: string, page = 1, append = false) {
       if (!append) this.forumCommentsStatus = 'loading'
       try {
