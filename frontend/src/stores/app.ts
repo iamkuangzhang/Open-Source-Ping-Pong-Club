@@ -190,7 +190,7 @@ function messageOf(error: unknown) {
   const apiError = error as ApiError
   const businessMessages: Record<string, string> = {
     COMPETITION_ALREADY_REGISTERED: '你已经报名该赛事，无需重复提交',
-    COMPETITION_FULL: '报名人数已满，暂时无法加入',
+    COMPETITION_FULL: '已通过人数已达赛事人数上限，无法再通过新的报名',
     COMPETITION_REGISTRATION_CLOSED: '当前不在报名时间内，报名入口已关闭',
     ENTRY_NOT_FOUND: '未找到你的报名记录，可能已被赛事方移除',
     COMPETITION_INSUFFICIENT_PARTICIPANTS: '已通过审核的选手不足两人，暂时无法关闭报名'
@@ -646,16 +646,18 @@ export const useAppStore = defineStore('app', {
     async loadCompetitionDetail(id?: string) {
       const targetId = id || this.selectedCompetitionId
       if (!targetId) return
-      const [detail, schedule, entries, myEntry] = await Promise.all([
+      const [detail, schedule, entriesResult, myEntry] = await Promise.all([
         api.get<Competition>(`/competitions/${targetId}`),
         api.get<Match[]>(`/competitions/${targetId}/schedule`).catch(() => []),
-        api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`).catch(() => []),
+        api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`)
+          .then(items => ({ ok: true as const, items: items || [] }))
+          .catch(() => ({ ok: false as const, items: [] as CompetitionEntry[] })),
         this.signedIn ? api.get<CompetitionEntry | null>(`/competitions/${targetId}/entries/me`).catch(() => null) : Promise.resolve(null)
       ])
       this.selectedCompetition = detail
       this.schedule = schedule || []
-      this.entries = entries || []
-      this.entriesStatus = this.entries.length ? 'success' : 'empty'
+      this.entries = entriesResult.items
+      this.entriesStatus = !entriesResult.ok ? 'error' : this.entries.length ? 'success' : 'empty'
       this.myEntry = myEntry || null
       this.syncJoinedIds(targetId, Boolean(this.myEntry))
       this.selectedCompetitionId = targetId
