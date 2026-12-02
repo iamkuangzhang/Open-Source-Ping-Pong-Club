@@ -594,11 +594,12 @@ export const useAppStore = defineStore('app', {
         await this.loadCompetitionDetail()
       }, approve ? '报名已通过' : '报名已拒绝')
     },
-    async loadCompetitionEntries(id = this.selectedCompetitionId) {
-      if (!id) return
+    async loadCompetitionEntries(id?: string) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
       this.entriesStatus = 'loading'
       try {
-        this.entries = await api.get<CompetitionEntry[]>(`/admin/competitions/${id}/entries`) || []
+        this.entries = await api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`) || []
         this.entriesStatus = this.entries.length ? 'success' : 'empty'
       } catch (error) {
         this.entries = []
@@ -607,8 +608,9 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async loadArrangePreview(id = this.selectedCompetitionId, seed = Date.now()) {
-      if (!id) return
+    async loadArrangePreview(id?: string, seed = Date.now()) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
       this.arrangePreviewStatus = 'loading'
       this.arrangeSeed = seed
       this.error = ''
@@ -622,8 +624,9 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async confirmArrangement(id = this.selectedCompetitionId) {
-      if (!id) return
+    async confirmArrangement(id?: string) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
       const expected = this.arrangePreview?.matches.length || 0
       this.arrangeResult = null
       await this.run(async () => {
@@ -640,21 +643,22 @@ export const useAppStore = defineStore('app', {
       this.selectedCompetitionId = id
       await this.loadCompetitionDetail(id)
     },
-    async loadCompetitionDetail(id = this.selectedCompetitionId) {
-      if (!id) return
+    async loadCompetitionDetail(id?: string) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
       const [detail, schedule, entries, myEntry] = await Promise.all([
-        api.get<Competition>(`/competitions/${id}`),
-        api.get<Match[]>(`/competitions/${id}/schedule`).catch(() => []),
-        api.get<CompetitionEntry[]>(`/admin/competitions/${id}/entries`).catch(() => []),
-        this.signedIn ? api.get<CompetitionEntry | null>(`/competitions/${id}/entries/me`).catch(() => null) : Promise.resolve(null)
+        api.get<Competition>(`/competitions/${targetId}`),
+        api.get<Match[]>(`/competitions/${targetId}/schedule`).catch(() => []),
+        api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`).catch(() => []),
+        this.signedIn ? api.get<CompetitionEntry | null>(`/competitions/${targetId}/entries/me`).catch(() => null) : Promise.resolve(null)
       ])
       this.selectedCompetition = detail
       this.schedule = schedule || []
       this.entries = entries || []
       this.entriesStatus = this.entries.length ? 'success' : 'empty'
       this.myEntry = myEntry || null
-      this.syncJoinedIds(id, Boolean(this.myEntry))
-      this.selectedCompetitionId = id
+      this.syncJoinedIds(targetId, Boolean(this.myEntry))
+      this.selectedCompetitionId = targetId
     },
     /** 以服务端返回的本人报名记录为准，同步本地用于列表渲染的收藏式状态。 */
     syncJoinedIds(id: string, joined: boolean) {
@@ -862,11 +866,12 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async loadForumReports(status: ForumReportStatus = this.forumReportsFilter, page = 1) {
-      this.forumReportsFilter = status
+    async loadForumReports(status?: ForumReportStatus, page = 1) {
+      const targetStatus = status || this.forumReportsFilter
+      this.forumReportsFilter = targetStatus
       this.forumReportsStatus = 'loading'
       try {
-        const result = await api.get<PageResult<ForumReport>>(`/admin/forum/reports?status=${status}&page=${page}&size=${FORUM_PAGE_SIZE}`)
+        const result = await api.get<PageResult<ForumReport>>(`/admin/forum/reports?status=${targetStatus}&page=${page}&size=${FORUM_PAGE_SIZE}`)
         this.forumReports = result?.items || []
         this.forumReportsPage = result?.page || page
         this.forumReportsPages = Math.max(1, result?.pages || 1)

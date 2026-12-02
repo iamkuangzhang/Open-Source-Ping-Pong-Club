@@ -1,4 +1,4 @@
-import App from './App'
+import App from './App.vue'
 import { createSSRApp } from 'vue'
 import { createPinia } from 'pinia'
 
