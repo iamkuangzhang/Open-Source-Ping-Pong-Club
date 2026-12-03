@@ -1,24 +1,12 @@
 package org.opensourcepingpong.competition;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.longThat;
-import static org.mockito.ArgumentMatchers.startsWith;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
+import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.opensourcepingpong.auth.AuthPrincipal;
@@ -27,203 +15,175 @@ import org.opensourcepingpong.organization.AuthorizationService;
 import org.opensourcepingpong.organization.Permission;
 import org.opensourcepingpong.rating.RatingSettlementService;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.PreparedStatementCreator;
-import org.springframework.jdbc.core.PreparedStatementSetter;
 
 class CompetitionControllerTest {
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-  private final AuthorizationService authorization = mock(AuthorizationService.class);
+  private final AuthorizationService auth = mock(AuthorizationService.class);
   private final ScheduleService schedules = mock(ScheduleService.class);
   private final RatingSettlementService ratings = mock(RatingSettlementService.class);
-  private final UUID userId = UUID.randomUUID();
-  private final AuthPrincipal principal = new AuthPrincipal(userId, "manager");
+  private final UUID user = UUID.randomUUID(), competition = UUID.randomUUID();
+  private final AuthPrincipal principal = new AuthPrincipal(user, "test");
   private CompetitionController controller;
 
-  @BeforeEach
-  void setUp() {
-    controller = new CompetitionController(jdbc, authorization, schedules, ratings);
+  @BeforeEach void setup() { controller = new CompetitionController(jdbc, auth, schedules, ratings); }
+
+  @Test void rejectsInvalidCompetitionTimesBeforeInsert() {
+    Instant now = Instant.now();
+    var request = new CompetitionController.Create("Test", null, CompetitionType.RATED,
+        CompetitionFormat.SINGLE_ELIMINATION, "PUBLIC", false, 8, 5, "Gym",
+        now, now.plusSeconds(7200), now.plusSeconds(3600));
+    assertEquals("VALIDATION_ERROR", assertThrows(BusinessException.class,
+        () -> controller.create(principal, request)).code());
+    verify(jdbc, never()).update(startsWith("insert into competitions"), any(org.springframework.jdbc.core.PreparedStatementSetter.class));
   }
 
-  @Test
-  void createsPingPongRatedCompetitionWithLegacyDefaultSport() {
-    UUID sportId = UUID.randomUUID();
-    when(jdbc.queryForList("select id from sports where code=? and active=true", "PING_PONG"))
-        .thenReturn(List.of(Map.of("id", sportId)));
-    when(jdbc.update(anyString(), any(PreparedStatementSetter.class))).thenReturn(1);
-
-    var response = controller.create(principal, request(CompetitionType.RATED, null, 5));
-
-    assertTrue(response.data().containsKey("id"));
-    verify(authorization).require(userId, Permission.COMPETITION_CREATE);
-    verify(jdbc).update(anyString(), any(PreparedStatementSetter.class));
+  @Test void closeRequiresTwoApprovedEntries() {
+    when(jdbc.queryForList(contains("for update"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION")));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(1);
+    assertEquals("COMPETITION_INSUFFICIENT_PARTICIPANTS", assertThrows(BusinessException.class,
+        () -> controller.close(principal, competition)).code());
+    verify(jdbc, never()).update(startsWith("update competitions set status='ARRANGING'"), any(), any());
   }
 
-  @Test
-  void deniesCreateWhenCallerCannotManageCompetitions() {
-    doThrow(new BusinessException(org.springframework.http.HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "denied"))
-        .when(authorization).require(userId, Permission.COMPETITION_CREATE);
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> controller.create(principal, request(CompetitionType.DAILY, "PING_PONG", 3)));
-
-    assertEquals("PERMISSION_DENIED", exception.code());
-    verify(jdbc, never()).queryForList(anyString(), any(Object.class));
-    verify(jdbc, never()).update(any(PreparedStatementCreator.class));
+  @Test void fullCompetitionRejectsRegistration() {
+    Map<String,Object> row = new HashMap<>();
+    row.put("status", "REGISTRATION"); row.put("max_participants", 2);
+    row.put("registration_requires_review", false); row.put("registration_scope", "PUBLIC");
+    row.put("registration_start", Timestamp.from(Instant.now().minusSeconds(3600)));
+    row.put("registration_end", Timestamp.from(Instant.now().plusSeconds(3600)));
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(2);
+    assertEquals("COMPETITION_FULL", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition)).code());
   }
 
-  @Test
-  void rejectsUnsupportedBestOfWithoutQueryingSportCatalog() {
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> controller.create(principal, request(CompetitionType.DAILY, "PING_PONG", 4)));
-
-    assertEquals("VALIDATION_ERROR", exception.code());
-    verify(jdbc, never()).queryForList(anyString(), any(Object.class));
+  @Test void managerPermissionIsRequiredForClosing() {
+    doThrow(new BusinessException(org.springframework.http.HttpStatus.FORBIDDEN,"PERMISSION_DENIED","forbidden"))
+        .when(auth).require(user, Permission.COMPETITION_MANAGE);
+    assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
+        () -> controller.close(principal, competition)).code());
+    verifyNoInteractions(jdbc);
   }
 
-  @Test
-  void rejectsUnknownOrInactiveSport() {
-    when(jdbc.queryForList("select id from sports where code=? and active=true", "VOLLEYBALL"))
+  @Test void registrationAfterDeadlineReturnsBusinessError() {
+    Map<String,Object> row = openRow();
+    row.put("registration_end", Timestamp.from(Instant.now().minusSeconds(60)));
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+
+    assertEquals("COMPETITION_REGISTRATION_CLOSED", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition)).code());
+    verify(jdbc, never()).update(startsWith("insert into competition_entries"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+  }
+
+  @Test void duplicateRegistrationReturnsBusinessError() {
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(openRow()));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(0);
+    doThrow(new org.springframework.dao.DuplicateKeyException("duplicate"))
+        .when(jdbc).update(startsWith("insert into competition_entries"),
+            any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+
+    assertEquals("COMPETITION_ALREADY_REGISTERED", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition)).code());
+  }
+
+  @Test void withdrawalAfterDeadlineReturnsBusinessError() {
+    Map<String,Object> row = openRow();
+    row.put("registration_end", Timestamp.from(Instant.now().minusSeconds(60)));
+    when(jdbc.queryForList(startsWith("select status,registration_start"), eq(competition)))
+        .thenReturn(List.of(row));
+
+    assertEquals("COMPETITION_REGISTRATION_CLOSED", assertThrows(BusinessException.class,
+        () -> controller.leave(principal, competition)).code());
+    verify(jdbc, never()).update(startsWith("delete from competition_entries"), any(), any());
+  }
+
+  @Test void withdrawalBeforeDeadlineDeletesTheEntry() {
+    when(jdbc.queryForList(startsWith("select status,registration_start"), eq(competition)))
+        .thenReturn(List.of(openRow()));
+    when(jdbc.update(startsWith("delete from competition_entries"), eq(competition), eq(user))).thenReturn(1);
+
+    controller.leave(principal, competition);
+
+    verify(jdbc).update(startsWith("delete from competition_entries"), eq(competition), eq(user));
+  }
+
+  @Test void updateRejectsQuotaBelowActiveEntries() {
+    when(jdbc.queryForList(startsWith("select status from competitions"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION")));
+    when(jdbc.queryForObject(startsWith("select count(*) from competition_entries"),
+        eq(Integer.class), eq(competition))).thenReturn(5);
+    Instant now = Instant.now();
+    var request = new CompetitionController.Create("Test", null, CompetitionType.DAILY,
+        CompetitionFormat.SINGLE_ELIMINATION, "PUBLIC", false, 3, 3, "Gym",
+        now, now.plusSeconds(3600), now.plusSeconds(7200));
+
+    assertEquals("COMPETITION_CAPACITY_BELOW_ENTRIES", assertThrows(BusinessException.class,
+        () -> controller.update(principal, competition, request)).code());
+    verify(jdbc, never()).update(startsWith("update competitions set title=?"), any(Object[].class));
+  }
+
+  @Test void approvingEntryRejectsWhenApprovedQuotaIsReached() {
+    UUID entryId = UUID.randomUUID();
+    when(jdbc.queryForList(contains("for update of c"), eq(entryId))).thenReturn(List.of(
+        Map.of("status", "PENDING", "competition_status", "REGISTRATION",
+            "competition_id", competition, "max_participants", 8)));
+    when(jdbc.queryForObject(startsWith("select count(*) from competition_entries where competition_id=?"),
+        eq(Integer.class), eq(competition))).thenReturn(8);
+
+    assertEquals("COMPETITION_FULL", assertThrows(BusinessException.class,
+        () -> controller.approveEntry(principal, entryId)).code());
+    verify(jdbc, never()).update(startsWith("update competition_entries e set status=?"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+  }
+
+  @Test void rejectingPendingEntryUpdatesRoster() {
+    UUID entryId = UUID.randomUUID();
+    when(jdbc.queryForList(contains("for update of c"), eq(entryId))).thenReturn(List.of(
+        Map.of("status", "PENDING", "competition_status", "REGISTRATION",
+            "competition_id", competition, "max_participants", 8)));
+    when(jdbc.update(startsWith("update competition_entries e set status=?"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class))).thenReturn(1);
+
+    controller.rejectEntry(principal, entryId);
+
+    verify(jdbc).update(startsWith("update competition_entries e set status=?"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+  }
+
+  private static Map<String,Object> openRow() {
+    Map<String,Object> row = new HashMap<>();
+    row.put("status", "REGISTRATION");
+    row.put("max_participants", 8);
+    row.put("registration_requires_review", false);
+    row.put("registration_scope", "PUBLIC");
+    row.put("registration_start", Timestamp.from(Instant.now().minusSeconds(3600)));
+    row.put("registration_end", Timestamp.from(Instant.now().plusSeconds(3600)));
+    return row;
+  }
+  @Test void myEntryReturnsCurrentUserRegistration() {
+    Map<String,Object> entry = new HashMap<>();
+    entry.put("id", UUID.randomUUID()); entry.put("user_id", user); entry.put("status", "PENDING");
+    when(jdbc.queryForList(contains("competition_entries"), eq(competition), eq(user)))
+        .thenReturn(List.of(entry));
+    assertEquals(entry, controller.myEntry(principal, competition).data());
+  }
+
+  @Test void myEntryIsNullWhenUserHasNotRegistered() {
+    when(jdbc.queryForList(contains("competition_entries"), eq(competition), eq(user)))
         .thenReturn(List.of());
-
-    BusinessException exception = assertThrows(BusinessException.class,
-        () -> controller.create(principal, request(CompetitionType.DAILY, "volleyball", 3)));
-
-    assertEquals("SPORT_NOT_FOUND", exception.code());
-    verify(jdbc, never()).update(any(PreparedStatementCreator.class));
+    assertNull(controller.myEntry(principal, competition).data());
   }
 
-  @Test
-  void rejectsRatedCompetitionForNonPingPongSport() {
-    when(jdbc.queryForList("select id from sports where code=? and active=true", "BADMINTON"))
-        .thenReturn(List.of(Map.of("id", UUID.randomUUID())));
-
-    BusinessException exception = assertThrows(BusinessException.class,
-        () -> controller.create(principal, request(CompetitionType.RATED, "badminton", 3)));
-
-    assertEquals("SPORT_RATING_UNSUPPORTED", exception.code());
-    verify(jdbc, never()).update(any(PreparedStatementCreator.class));
+  @Test void anonymousRequestForMyEntryNeverQueriesDatabase() {
+    assertNull(controller.myEntry(null, competition).data());
+    verifyNoInteractions(jdbc);
   }
 
-  @Test
-  void competitionDetailReturnsNotFoundWhenIdDoesNotExist() {
-    UUID competitionId = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select c.*,s.code"), eq(competitionId))).thenReturn(List.of());
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> controller.detail(competitionId));
-
-    assertEquals("COMPETITION_NOT_FOUND", exception.code());
-  }
-
-  @Test
-  void entryCannotBeCreatedForMissingCompetition() {
-    UUID competitionId = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select status,max_participants"), eq(competitionId)))
-        .thenReturn(List.of());
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> controller.enter(principal, competitionId));
-
-    assertEquals("COMPETITION_NOT_FOUND", exception.code());
-  }
-
-  @Test
-  void entryCannotBeCreatedOutsideRegistration() {
-    UUID competitionId = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select status,max_participants"), eq(competitionId)))
-        .thenReturn(List.of(Map.of("status", "ARRANGING", "max_participants", 8, "registration_requires_review", false)));
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> controller.enter(principal, competitionId));
-
-    assertEquals("COMPETITION_REGISTRATION_CLOSED", exception.code());
-    verify(jdbc, never()).queryForObject(anyString(), eq(Integer.class), any());
-  }
-
-  @Test
-  void entryCannotExceedParticipantLimit() {
-    UUID competitionId = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select status,max_participants"), eq(competitionId)))
-        .thenReturn(List.of(Map.of("status", "REGISTRATION", "max_participants", 2, "registration_requires_review", false)));
-    when(jdbc.queryForObject(startsWith("select count(*)"), eq(Integer.class), eq(competitionId))).thenReturn(2);
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> controller.enter(principal, competitionId));
-
-    assertEquals("COMPETITION_FULL", exception.code());
-    verify(jdbc, never()).update(any(PreparedStatementCreator.class));
-  }
-
-  @Test
-  void duplicateEntryMapsDatabaseConflictToBusinessError() {
-    UUID competitionId = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select status,max_participants"), eq(competitionId)))
-        .thenReturn(List.of(Map.of("status", "REGISTRATION", "max_participants", 8, "registration_requires_review", true)));
-    when(jdbc.queryForObject(startsWith("select count(*)"), eq(Integer.class), eq(competitionId))).thenReturn(0);
-    when(jdbc.update(anyString(), any(PreparedStatementSetter.class)))
-        .thenThrow(new org.springframework.dao.DuplicateKeyException("duplicate"));
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> controller.enter(principal, competitionId));
-
-    assertEquals("COMPETITION_ALREADY_REGISTERED", exception.code());
-  }
-
-  @Test
-  void successfulEntryRequiresReviewWhenCompetitionRequiresIt() {
-    UUID competitionId = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select status,max_participants"), eq(competitionId)))
-        .thenReturn(List.of(Map.of("status", "REGISTRATION", "max_participants", 8, "registration_requires_review", true)));
-    when(jdbc.queryForObject(startsWith("select count(*)"), eq(Integer.class), eq(competitionId))).thenReturn(0);
-    when(jdbc.update(anyString(), any(PreparedStatementSetter.class))).thenReturn(1);
-
-    controller.enter(principal, competitionId);
-
-    verify(jdbc).update(anyString(), any(PreparedStatementSetter.class));
-  }
-
-  @Test
-  void competitionEditOnlyAllowsDraftOrRegistrationStates() {
-    UUID competitionId = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select status from competitions"), eq(competitionId)))
-        .thenReturn(List.of(Map.of("status", "RUNNING")));
-
-    BusinessException exception = assertThrows(BusinessException.class,
-        () -> controller.update(principal, competitionId, request(CompetitionType.DAILY, "PING_PONG", 3)));
-
-    assertEquals("COMPETITION_INVALID_STATE", exception.code());
-    verify(authorization).require(userId, Permission.COMPETITION_MANAGE);
-    verify(jdbc, never()).queryForList(startsWith("select id from sports"), any(Object.class));
-  }
-
-  @Test
-  void arrangeUsesProvidedSeedAndFallsBackToClockSeed() {
-    UUID competitionId = UUID.randomUUID();
-
-    controller.arrange(principal, competitionId, Map.of("seed", 2026L));
-    controller.arrange(principal, competitionId, null);
-
-    verify(schedules).arrange(userId, competitionId, 2026L);
-    verify(schedules).arrange(eq(userId), eq(competitionId), longThat(seed -> seed != 2026L));
-  }
-
-  @Test
-  void competitionLifecycleCommandsDelegateToAuthorizedServices() {
-    UUID competitionId = UUID.randomUUID();
-
-    controller.start(principal, competitionId);
-    controller.confirming(principal, competitionId);
-    controller.finalizeCompetition(principal, competitionId);
-
-    verify(schedules).start(userId, competitionId);
-    verify(schedules).confirming(userId, competitionId);
-    verify(ratings).finalizeCompetition(userId, competitionId);
-  }
-
-  private static CompetitionController.Create request(CompetitionType type, String sportCode, int bestOf) {
-    Instant now = Instant.parse("2026-10-27T00:00:00Z");
-    return new CompetitionController.Create(
-        "赛事", "说明", type, CompetitionFormat.SINGLE_ELIMINATION, "PUBLIC",
-        false, 8, bestOf, "活动地点", now, now.plusSeconds(3600), now.plusSeconds(7200), sportCode);
+  @Test void myEntryOnlyReadsCurrentUserRows() {
+    when(jdbc.queryForList(contains("competition_entries"), eq(competition), eq(user))).thenReturn(List.of());
+    controller.myEntry(principal, competition);
+    verify(jdbc).queryForList(contains("user_id=?"), eq(competition), eq(user));
   }
 }

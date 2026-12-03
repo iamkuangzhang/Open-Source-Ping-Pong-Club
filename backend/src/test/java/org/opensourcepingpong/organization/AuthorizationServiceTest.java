@@ -12,54 +12,55 @@ import org.junit.jupiter.api.Test;
 import org.opensourcepingpong.common.api.BusinessException;
 
 class AuthorizationServiceTest {
-  private final UserOrganizationRoleRepository repository = mock(UserOrganizationRoleRepository.class);
-  private final AuthorizationService authorization = new AuthorizationService(repository);
+    private final UserOrganizationRoleRepository roles = mock(UserOrganizationRoleRepository.class);
+    private final AuthorizationService authorization = new AuthorizationService(roles);
+    private final UUID user = UUID.randomUUID();
 
-  @Test
-  void adminCanManageExistingFeaturesButCannotAppointRoles() {
-    UUID userId = UUID.randomUUID();
-    when(repository.activeCodes(userId)).thenReturn(Set.of(RoleCode.ADMIN));
+    @Test
+    void ordinaryMemberCannotCreateOrEditCompetitions() {
+        when(roles.activeCodes(user)).thenReturn(Set.of(RoleCode.MEMBER));
 
-    for (Permission permission : Permission.values()) {
-      if (permission == Permission.ROLE_MANAGE) {
-        continue;
-      }
-      assertDoesNotThrow(() -> authorization.require(userId, permission));
+        assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
+            () -> authorization.require(user, Permission.COMPETITION_CREATE)).code());
+        assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
+            () -> authorization.require(user, Permission.COMPETITION_MANAGE)).code());
+        assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
+            () -> authorization.require(user, Permission.MATCH_SCORE_EDIT)).code());
     }
 
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> authorization.require(userId, Permission.ROLE_MANAGE));
-    assertEquals("PERMISSION_DENIED", exception.code());
-  }
+    @Test
+    void ministerCanCreateEditAndScoreCompetitions() {
+        when(roles.activeCodes(user)).thenReturn(Set.of(RoleCode.MINISTER));
 
-  @Test
-  void presidentAndAdvisorCanManageRoles() {
-    UUID presidentId = UUID.randomUUID();
-    UUID advisorId = UUID.randomUUID();
-    when(repository.activeCodes(presidentId)).thenReturn(Set.of(RoleCode.PRESIDENT));
-    when(repository.activeCodes(advisorId)).thenReturn(Set.of(RoleCode.ADVISOR));
+        for (Permission permission : new Permission[]{
+            Permission.COMPETITION_CREATE,
+            Permission.COMPETITION_MANAGE,
+            Permission.MATCH_SCORE_EDIT,
+            Permission.COMPETITION_FINALIZE}) {
+            assertDoesNotThrow(() -> authorization.require(user, permission));
+        }
+    }
 
-    assertDoesNotThrow(() -> authorization.require(presidentId, Permission.ROLE_MANAGE));
-    assertDoesNotThrow(() -> authorization.require(advisorId, Permission.ROLE_MANAGE));
-  }
+    @Test
+    void presidentAndAdvisorCanCreateEditAndScoreCompetitions() {
+        for (RoleCode role : new RoleCode[]{RoleCode.VICE_PRESIDENT, RoleCode.PRESIDENT, RoleCode.ADVISOR}) {
+            when(roles.activeCodes(user)).thenReturn(Set.of(role));
+            assertDoesNotThrow(() -> authorization.require(user, Permission.COMPETITION_CREATE));
+            assertDoesNotThrow(() -> authorization.require(user, Permission.COMPETITION_MANAGE));
+        }
+    }
 
-  @Test
-  void ordinaryMemberCannotManageSports() {
-    UUID userId = UUID.randomUUID();
-    when(repository.activeCodes(userId)).thenReturn(Set.of(RoleCode.MEMBER));
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> authorization.require(userId, Permission.SPORTS_MANAGE));
-    assertEquals("PERMISSION_DENIED", exception.code());
-  }
-
-  @Test
-  void ordinaryMemberCannotModerateMarketplaceReports() {
-    UUID userId = UUID.randomUUID();
-    when(repository.activeCodes(userId)).thenReturn(Set.of(RoleCode.MEMBER));
-
-    BusinessException exception = assertThrows(
-        BusinessException.class, () -> authorization.require(userId, Permission.MARKETPLACE_MODERATE));
-    assertEquals("PERMISSION_DENIED", exception.code());
-  }
+    @Test
+    void onlyPresidentOrAdvisorCanManageRoles() {
+        for (RoleCode role : new RoleCode[]{
+            RoleCode.MEMBER, RoleCode.VICE_MINISTER, RoleCode.MINISTER, RoleCode.VICE_PRESIDENT}) {
+            when(roles.activeCodes(user)).thenReturn(Set.of(role));
+            assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
+                () -> authorization.require(user, Permission.ROLE_MANAGE)).code());
+        }
+        for (RoleCode role : new RoleCode[]{RoleCode.PRESIDENT, RoleCode.ADVISOR}) {
+            when(roles.activeCodes(user)).thenReturn(Set.of(role));
+            assertDoesNotThrow(() -> authorization.require(user, Permission.ROLE_MANAGE));
+        }
+    }
 }

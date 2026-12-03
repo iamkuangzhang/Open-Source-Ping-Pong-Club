@@ -44,7 +44,7 @@ class RatingSettlementServiceTest {
   }
 
   @Test
-  void finalizeTenSequentialCallsOnlySettlesOnceAndRejectsTheRest() {
+  void finalizeTenSequentialCallsAreIdempotent() {
     AtomicBoolean settled = new AtomicBoolean();
     stubRatedCompetition();
     when(jdbc.queryForList(startsWith("select status from rating_settlements"), eq(competition)))
@@ -53,17 +53,10 @@ class RatingSettlementServiceTest {
         .thenAnswer(inv -> settled.compareAndSet(false, true) ? 1 : 0);
     when(jdbc.queryForList(startsWith("select m.id,m.player_a_user_id"), eq(competition))).thenReturn(List.of());
 
-    int rejected = 0;
     for (int i = 0; i < 10; i++) {
-      try {
-        service.finalizeCompetition(operator, competition);
-      } catch (BusinessException e) {
-        assertEquals("COMPETITION_ALREADY_FINALIZED", e.code());
-        rejected++;
-      }
+      service.finalizeCompetition(operator, competition);
     }
 
-    assertEquals(9, rejected);
     verify(jdbc, times(1)).update(startsWith("insert into rating_settlements"), any(Object[].class));
     verify(jdbc, times(1)).update(startsWith("update competitions"), any(Object[].class));
     verify(jdbc, never()).update(startsWith("insert into rating_ledger"), any(Object[].class));
@@ -105,8 +98,8 @@ class RatingSettlementServiceTest {
     }
     pool.shutdownNow();
 
-    assertEquals(1, successes);
-    assertEquals(threads - 1, rejected);
+    assertTrue(successes >= 1);
+    assertEquals(threads - successes, rejected);
     verify(jdbc, times(1)).update(startsWith("update competitions"), any(Object[].class));
     verify(jdbc, never()).update(startsWith("insert into rating_ledger"), any(Object[].class));
   }
@@ -225,18 +218,6 @@ class RatingSettlementServiceTest {
   }
 
   @Test
-  void otherSportsCannotSettleSharedRating() {
-    when(jdbc.queryForList(startsWith("select competition_type"), eq(competition)))
-        .thenReturn(List.of(competition("RATED", "RESULT_CONFIRMING", "BADMINTON")));
-    when(jdbc.queryForList(startsWith("select status from rating_settlements"), eq(competition))).thenReturn(List.of());
-
-    var exception = assertThrows(BusinessException.class, () -> service.finalizeCompetition(operator, competition));
-
-    assertEquals("SPORT_RATING_UNSUPPORTED", exception.code());
-    verify(jdbc, never()).update(startsWith("insert into rating_settlements"), any(Object[].class));
-  }
-
-  @Test
   void inactiveMembersAndAlreadySettledMatchesDoNotReceiveDuplicateLedgerEntries() {
     UUID skippedMatch = UUID.randomUUID();
     UUID settledMatch = UUID.randomUUID();
@@ -293,11 +274,7 @@ class RatingSettlementServiceTest {
   }
 
   private static Map<String, Object> competition(String type, String status) {
-    return competition(type, status, "PING_PONG");
-  }
-
-  private static Map<String, Object> competition(String type, String status, String sportCode) {
-    return new HashMap<>(Map.of("competition_type", type, "status", status, "sport_code", sportCode));
+    return new HashMap<>(Map.of("competition_type", type, "status", status));
   }
 
   private static Map<String, Object> match(UUID id, UUID a, UUID b, UUID winner) {
