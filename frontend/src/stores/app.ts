@@ -855,10 +855,21 @@ export const useAppStore = defineStore('app', {
       this.success = ''
       try {
         await api.delete(`/forum/posts/${postId}/comments/${commentId}`)
-        this.forumComments = this.forumComments.filter(item => item.id !== commentId)
-        this.forumCommentsTotal = Math.max(0, this.forumCommentsTotal - 1)
-        this.forumCommentsStatus = this.forumComments.length ? 'success' : 'empty'
         this.success = '评论已删除'
+        const currentPage = this.forumCommentsPage
+        try {
+          // 重新拉取当前页，使 total / pages 与服务端一致，避免分页游标错位
+          await this.loadForumComments(postId, currentPage, false)
+          if (!this.forumComments.length && currentPage > 1) {
+            await this.loadForumComments(postId, currentPage - 1, false)
+          }
+        } catch (reloadError) {
+          // 重载失败时退化为本地移除，保证界面与已完成的删除操作一致
+          console.error('[forum-comments] reload after delete failed', reloadError)
+          this.forumComments = this.forumComments.filter(item => item.id !== commentId)
+          this.forumCommentsTotal = Math.max(0, this.forumCommentsTotal - 1)
+          this.forumCommentsStatus = this.forumComments.length ? 'success' : 'empty'
+        }
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
