@@ -149,6 +149,7 @@ class RatingSettlementServiceTest {
     verify(jdbc, atLeastOnce()).queryForList(sql.capture(), eq(competition));
     String matchQuery = sql.getAllValues().stream().filter(s -> s.contains("from matches")).findFirst().orElseThrow();
     assertTrue(matchQuery.contains("order by s.stage_order asc,m.round_number asc,m.match_number asc"));
+    assertTrue(matchQuery.contains("m.result_type in ('NORMAL','RETIREMENT')"));
 
     assertEquals(4, ledgerRows.size());
     assertEquals(1400, ledgerRows.get(0)[8]); // A 首场赛前

@@ -20,7 +20,7 @@ public class RatingSettlementService {
   static final String MATCH_QUERY =
       "select m.id,m.player_a_user_id,m.player_b_user_id,m.winner_user_id,m.loser_user_id,s.stage_order,m.round_number,m.match_number"
       + " from matches m join competition_stages s on s.id=m.stage_id"
-      + " where m.competition_id=? and m.status='COMPLETED' and m.result_type='NORMAL'"
+      + " where m.competition_id=? and m.status='COMPLETED' and m.result_type in ('NORMAL','RETIREMENT')"
       + " order by s.stage_order asc,m.round_number asc,m.match_number asc,m.completed_at asc,m.id asc";
 
   private final JdbcTemplate jdbc;
