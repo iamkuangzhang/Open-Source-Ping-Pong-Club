@@ -32,6 +32,8 @@ const filteredEntries = computed<CompetitionEntry[]>(() => filter.value === 'ALL
 const approved = computed(() => store.approvedEntryCount)
 const pending = computed(() => store.pendingEntryCount)
 const rejected = computed(() => store.rejectedEntryCount)
+// 后端报名校验按「待审核 + 已通过」占位计满；审核通过仅按已通过计满。两者口径不同，分别展示。
+const claimed = computed(() => pending.value + approved.value)
 const countOf = (key: EntryFilter) => key === 'ALL'
   ? store.entries.length
   : key === 'PENDING' ? pending.value : key === 'APPROVED' ? approved.value : rejected.value
@@ -47,9 +49,11 @@ const consistencyLabel = computed(() => ({
   FULL: '已通过人数已达赛事人数上限',
   OVER: '已通过人数超过赛事人数上限'
 }[rosterConsistency.value]))
+const registrationFull = computed(() => capacity.value > 0 && claimed.value >= capacity.value)
 const quotaWarning = computed(() => {
   if (rosterConsistency.value === 'OVER') return `已通过人数超过赛事人数上限（${approved.value} / ${capacity.value}），请先拒绝部分报名`
   if (rosterConsistency.value === 'FULL') return `已通过人数已达赛事人数上限（${approved.value} / ${capacity.value}），无法再通过新的报名`
+  if (registrationFull.value) return `报名名额已被待审核与已通过报名占满（${claimed.value} / ${capacity.value}），新报名将被后端拒绝，请先审核现有名单`
   return ''
 })
 const closeBlockedHint = computed(() => approved.value >= 2
@@ -132,9 +136,10 @@ async function retry() {
       <view class="stat-strip entry-stats">
         <view class="stat-item"><text class="stat-value">{{ approved }}</text><text class="stat-label">已通过</text></view>
         <view class="stat-item"><text class="stat-value">{{ pending }}</text><text class="stat-label">待审核</text></view>
-        <view class="stat-item"><text class="stat-value">{{ capacity || '—' }}</text><text class="stat-label">人数上限</text></view>
+        <view class="stat-item"><text class="stat-value">{{ capacity ? `${claimed}/${capacity}` : '—' }}</text><text class="stat-label">报名占位/上限</text></view>
       </view>
       <text class="consistency">{{ approved }} / {{ capacity || '—' }} 人已确认参赛 · {{ consistencyLabel }}，赛事编排将按已通过名单生成</text>
+      <text v-if="capacity" class="consistency">报名占位 {{ claimed }} / {{ capacity }}（待审核 {{ pending }} + 已通过 {{ approved }}），占位已满时新报名会被拒绝</text>
 
       <view v-if="store.success" class="notice notice-success">{{ store.success }}</view>
       <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
