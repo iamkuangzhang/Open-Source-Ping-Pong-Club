@@ -96,6 +96,10 @@ public class CommunityController {
   @PutMapping({"/play-posts/{id}", "/meetups/{id}"})
   ApiResponse<Void> updatePlayPost(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id, @Valid @RequestBody Create r) {
     requireOwner(id, p.userId(), "MEETUP", "PLAY_POST_NOT_FOUND", "PLAY_POST_NOT_OWNER");
+    Integer joined = jdbc.queryForObject("select count(*) from meetup_participants where post_id=?", Integer.class, id);
+    if (r.maxParticipants() != null && joined != null && r.maxParticipants() < joined) {
+      throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PLAY_POST_CAPACITY_BELOW_PARTICIPANTS", "max participants cannot be lower than joined participants");
+    }
     int changed = jdbc.update("""
         update community_posts
         set title=?,content=?,visibility=?,expires_at=?,max_participants=?,event_time=?,location=?,contact=?,updated_at=current_timestamp
