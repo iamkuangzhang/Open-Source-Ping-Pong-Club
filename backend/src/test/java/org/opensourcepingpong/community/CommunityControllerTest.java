@@ -145,6 +145,17 @@ class CommunityControllerTest {
     verify(jdbc).update(startsWith("update community_posts"), any(Object[].class));
   }
 
+  @Test
+  void communityPostDetailAppliesSameLifecycleFilterAsList() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(contains("p.status<>'DELETED'"), eq(post))).thenReturn(List.of());
+
+    var error = assertThrows(BusinessException.class, () -> controller.detail(null, post));
+
+    assertEquals("COMMUNITY_POST_NOT_FOUND", error.code());
+    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post));
+  }
+
   private static CommunityController.Create create(Integer maxParticipants) {
     return new CommunityController.Create("标题", "内容", "PUBLIC", null, maxParticipants, Instant.now(), "球馆", "contact", "10");
   }

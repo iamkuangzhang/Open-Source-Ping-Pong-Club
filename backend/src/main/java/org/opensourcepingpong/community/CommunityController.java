@@ -51,7 +51,8 @@ public class CommunityController {
         select p.*,
           (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count
         from community_posts p
-        where p.id=?
+        where p.id=? and p.status<>'DELETED'
+          and (p.expires_at is null or p.expires_at>current_timestamp)
         """, id);
     if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "COMMUNITY_POST_NOT_FOUND", "post not found");
     var post = rows.getFirst();
