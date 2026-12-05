@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.opensourcepingpong.common.api.BusinessException;
+import org.opensourcepingpong.competition.algorithm.SingleEliminationBracketGenerator;
 import org.opensourcepingpong.organization.AuthorizationService;
 import org.opensourcepingpong.organization.Permission;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,6 +67,26 @@ class ScheduleServiceTest {
     assertEquals("COMPETITION_INVALID_STATE", assertThrows(BusinessException.class,
         () -> service.arrange(manager, competition, 42)).code());
     verify(jdbc, never()).update(anyString(), any(Object[].class));
+  }
+
+  @Test void knockoutArrangementValidatesBracketAndPersistsParticipantSeeds() {
+    List<UUID> participants = players(4);
+    when(jdbc.queryForList(startsWith("select format,best_of,status"), eq(competition)))
+        .thenReturn(List.of(Map.of("format", "SINGLE_ELIMINATION", "best_of", 3, "status", "ARRANGING")));
+    when(jdbc.queryForObject(startsWith("select count(*) from competition_stages"),
+        eq(Integer.class), eq(competition))).thenReturn(0);
+    when(jdbc.queryForList(startsWith("select user_id from competition_entries"), eq(UUID.class), eq(competition)))
+        .thenReturn(participants);
+
+    service.arrange(manager, competition, 2026L);
+
+    var expectedSlots = SingleEliminationBracketGenerator.arrange(participants, 2026L);
+    verify(jdbc, times(4)).update(startsWith("update competition_entries set seed_number"), any(Object[].class));
+    for (int slot = 0; slot < expectedSlots.size(); slot++) {
+      verify(jdbc).update("update competition_entries set seed_number=? where competition_id=? and user_id=?",
+          slot + 1, competition, expectedSlots.get(slot));
+    }
+    verify(jdbc).update(startsWith("update competitions set status=?"), eq("READY"), eq(2026L), any(), eq(competition));
   }
 
   @Test void startRejectsCompetitionBeforeReady() {
