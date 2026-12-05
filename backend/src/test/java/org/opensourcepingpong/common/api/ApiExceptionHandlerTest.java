@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import org.junit.jupiter.api.Test;
 import org.opensourcepingpong.community.ForumController.ReportStatus;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 class ApiExceptionHandlerTest {
@@ -24,5 +25,16 @@ class ApiExceptionHandlerTest {
     assertEquals(false, body.success());
     assertEquals("INVALID_PARAMETER", body.code());
     assertEquals("参数 status 取值无效", body.message());
+  }
+
+  @Test
+  void unsupportedMethodIsReportedAsMethodNotAllowed() {
+    var response = handler.methodNotSupported(new HttpRequestMethodNotSupportedException("GET"));
+
+    assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
+    ApiResponse<Void> body = response.getBody();
+    assertNotNull(body);
+    assertEquals(false, body.success());
+    assertEquals("METHOD_NOT_ALLOWED", body.code());
   }
 }
