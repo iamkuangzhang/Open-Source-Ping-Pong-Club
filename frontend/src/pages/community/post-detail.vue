@@ -22,6 +22,10 @@ const reportLabel = computed(() => {
   if (status === 'DISMISSED') return '已处理，举报未通过'
   return ''
 })
+const emptyDescription = computed(() => {
+  if (store.forumReport?.status === 'HIDDEN') return '该内容因违规已被管理员隐藏，你对它的举报已处理'
+  return '该内容可能已被作者删除，或因违规被管理员隐藏'
+})
 
 onLoad(async (query) => {
   store.initApi()
@@ -30,6 +34,8 @@ onLoad(async (query) => {
   postId.value = String(query?.id || '')
   if (!postId.value) return
   await store.loadForumPost(postId.value).catch(() => undefined)
+  // 帖子被隐藏后详情接口返回 404，举报记录仍需单独查询，处理结果才能被举报人看到
+  await store.loadMyForumReport(postId.value)
   if (store.forumPostStatus === 'success') {
     await store.loadForumComments(postId.value).catch(() => undefined)
   }
@@ -110,14 +116,21 @@ async function report() {
     <AppHeader title="帖子详情" backable :action="store.forumPostStatus === 'success' ? '举报' : undefined" @action="report" />
 
     <LoadingState v-if="store.forumPostStatus === 'loading'" text="正在加载帖子" />
-    <EmptyState
-      v-else-if="store.forumPostStatus === 'empty'"
-      title="帖子不可见"
-      description="该内容可能已被作者删除，或因违规被管理员隐藏"
-      icon="info"
-      action="返回社区"
-      @action="go('/pages/community/index')"
-    />
+    <template v-else-if="store.forumPostStatus === 'empty'">
+      <EmptyState
+        title="帖子不可见"
+        :description="emptyDescription"
+        icon="info"
+        action="返回社区"
+        @action="go('/pages/community/index')"
+      />
+      <view v-if="store.forumReport" class="report-state">
+        <text class="report-label">举报处理状态</text>
+        <StatusBadge :status="store.forumReport.status" :label="reportLabel" />
+        <text v-if="store.forumReport.review_note" class="report-note">处理说明：{{ store.forumReport.review_note }}</text>
+        <text v-if="store.forumReport.reviewed_at" class="report-note">处理时间：{{ formatDate(store.forumReport.reviewed_at) }}</text>
+      </view>
+    </template>
     <ErrorState
       v-else-if="store.forumPostStatus === 'error'"
       title="暂时无法加载帖子"
@@ -141,6 +154,8 @@ async function report() {
       <view v-if="store.forumReport" class="report-state">
         <text class="report-label">举报处理状态</text>
         <StatusBadge :status="store.forumReport.status" :label="reportLabel" />
+        <text v-if="store.forumReport.review_note" class="report-note">处理说明：{{ store.forumReport.review_note }}</text>
+        <text v-if="store.forumReport.reviewed_at" class="report-note">处理时间：{{ formatDate(store.forumReport.reviewed_at) }}</text>
       </view>
 
       <view class="section comment-section">
@@ -219,8 +234,9 @@ async function report() {
 .comment-body { display: block; margin-top: .3rem; color: #18201d; font-size: .875rem; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .comment-delete { min-height: 2rem; flex: 0 0 auto; margin: 0; padding: 0 .4rem; color: #923a36; background: transparent !important; font-size: .75rem; font-weight: 700; }
 .more { margin-top: .85rem; }
-.report-state { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1rem; padding: .7rem .875rem; background: #f5f7f5; border-radius: .6875rem; }
+.report-state { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; margin-top: 1rem; padding: .7rem .875rem; background: #f5f7f5; border-radius: .6875rem; }
 .report-label { color: #4c5853; font-size: .8125rem; font-weight: 700; }
+.report-note { color: #4c5853; font-size: .75rem; line-height: 1.5; }
 .comment-composer {
   position: fixed;
   right: 0;

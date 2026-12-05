@@ -5,6 +5,7 @@ import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import BottomAction from '../../components/BottomAction.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import { api } from '../../services/api'
 import { useAppStore, type Post } from '../../stores/app'
@@ -12,15 +13,48 @@ import { useAppStore, type Post } from '../../stores/app'
 const store = useAppStore()
 const item = ref<Post | null>(null)
 const imageFailed = ref(false)
-onLoad(async (query) => { store.initApi(); item.value = await api.get(`/market-posts/${query?.id}`); imageFailed.value = false })
+const postId = ref('')
+const loading = ref(true)
+const failed = ref(false)
+
+async function load(id: string) {
+  loading.value = true
+  failed.value = false
+  item.value = null
+  imageFailed.value = false
+  try {
+    item.value = await api.get<Post>(`/market-posts/${id}`)
+  } catch {
+    failed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+onLoad((query) => {
+  store.initApi()
+  postId.value = String(query?.id || '')
+  if (postId.value) {
+    void load(postId.value)
+  } else {
+    loading.value = false
+    failed.value = true
+  }
+})
 const price = (value?: string) => value ? (value.startsWith('¥') ? value : `¥${value}`) : '价格面议'
 </script>
 
 <template>
   <view class="app-shell no-tabs market-detail">
     <AppHeader title="二手详情" backable />
-    <LoadingState v-if="!item" />
-    <template v-else>
+    <LoadingState v-if="loading" text="正在加载商品" />
+    <ErrorState
+      v-else-if="failed"
+      title="暂时无法加载商品"
+      description="商品可能已下架，或网络连接异常"
+      @retry="load(postId)"
+    />
+    <template v-else-if="item">
       <view class="product-image"><image v-if="item.image_url && !imageFailed" :src="item.image_url" mode="aspectFill" @error="imageFailed = true" /><AppIcon v-else name="market" size="lg" muted /><StatusBadge v-if="item.status === 'SOLD'" class="sold-status" status="SOLD" label="已售" /></view>
       <view class="product-title"><view><text class="page-title">{{ item.title }}</text><text class="price">{{ price(item.price) }}</text></view><StatusBadge :status="item.status" :label="item.status === 'SOLD' ? '已售出' : '在售'" /></view>
       <view class="section"><text class="section-title">物品说明</text><text class="body-copy">{{ item.content }}</text></view>

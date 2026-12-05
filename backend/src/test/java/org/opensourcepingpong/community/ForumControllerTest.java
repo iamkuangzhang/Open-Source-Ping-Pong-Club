@@ -37,6 +37,16 @@ class ForumControllerTest {
   }
 
   @Test
+  void emptyResultKeepsSinglePageInPaginationContract() {
+    when(jdbc.queryForObject(contains("status='PUBLISHED'"), eq(Long.class), any(Object[].class))).thenReturn(0L);
+
+    var page = forum.posts(null, 1, 20).data();
+
+    assertEquals(0L, page.total());
+    assertEquals(1L, page.pages());
+  }
+
+  @Test
   void missingOrModeratedPostIsUnavailableToDetailAndCommentList() {
     assertEquals("FORUM_POST_NOT_FOUND", assertThrows(BusinessException.class, () -> forum.post(postId)).code());
     assertEquals("FORUM_POST_NOT_FOUND",
@@ -71,6 +81,25 @@ class ForumControllerTest {
   }
 
   @Test
+  void myReportExposesReviewFieldsAndAbsenceReturnsNull() {
+    UUID reportId = UUID.randomUUID();
+    when(jdbc.queryForList(contains("from forum_reports where post_id=? and reporter_user_id=?"),
+        eq(postId), eq(userId))).thenReturn(List.of(Map.of(
+        "id", reportId, "post_id", postId, "status", "HIDDEN",
+        "review_note", "已核实", "reviewed_by", UUID.randomUUID())));
+
+    var found = forum.myReport(user, postId).data();
+
+    assertEquals(reportId, found.get("id"));
+    assertEquals("已核实", found.get("review_note"));
+    assertTrue(found.containsKey("reviewed_by"));
+
+    when(jdbc.queryForList(contains("from forum_reports where post_id=? and reporter_user_id=?"),
+        eq(postId), eq(userId))).thenReturn(List.of());
+    assertNull(forum.myReport(user, postId).data());
+  }
+
+  @Test
   void repeatedReportReturnsConflict() {
     publishedPost(UUID.randomUUID());
     assertEquals("FORUM_REPORT_DUPLICATE", assertThrows(BusinessException.class,
@@ -92,6 +121,42 @@ class ForumControllerTest {
     verify(jdbc).update(contains("reviewed_by=?"), eq("HIDDEN"), eq(userId), eq("已确认"), eq(reportId));
     verify(jdbc).update(contains("insert into audit_logs"), any(UUID.class), eq(userId),
         eq("FORUM_REPORT_HIDDEN"), eq("FORUM_REPORT"), eq(reportId), eq("已确认"));
+  }
+
+  @Test
+  void reportSummaryRequiresModerationPermission() {
+    doThrow(new BusinessException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "denied"))
+        .when(authorization).require(userId, Permission.FORUM_MODERATE);
+
+    assertEquals("PERMISSION_DENIED",
+        assertThrows(BusinessException.class, () -> forum.reportSummary(user)).code());
+    verify(jdbc, never()).queryForObject(anyString(), eq(Long.class), any(Object[].class));
+  }
+
+  @Test
+  void reportSummaryCountsAllThreeStatuses() {
+    when(jdbc.queryForObject(contains("where status=?"), eq(Long.class), eq("PENDING"))).thenReturn(3L);
+    when(jdbc.queryForObject(contains("where status=?"), eq(Long.class), eq("HIDDEN"))).thenReturn(5L);
+    when(jdbc.queryForObject(contains("where status=?"), eq(Long.class), eq("DISMISSED"))).thenReturn(2L);
+
+    var summary = forum.reportSummary(user).data();
+
+    verify(authorization).require(userId, Permission.FORUM_MODERATE);
+    assertEquals(3L, summary.get("PENDING"));
+    assertEquals(5L, summary.get("HIDDEN"));
+    assertEquals(2L, summary.get("DISMISSED"));
+  }
+
+  @Test
+  void reviewedReportCannotBeReviewedAgain() {
+    UUID reportId = UUID.randomUUID();
+    when(jdbc.queryForList(contains("from forum_reports where id=? for update"), eq(reportId)))
+        .thenReturn(List.of(Map.of("post_id", postId, "status", "HIDDEN")));
+
+    assertEquals("FORUM_REPORT_ALREADY_REVIEWED", assertThrows(BusinessException.class,
+        () -> forum.review(user, reportId,
+            new ForumController.ReviewInput(ForumController.ReviewAction.DISMISS, "重复处理"))).code());
+    verify(jdbc, never()).update(contains("insert into audit_logs"), any(Object[].class));
   }
 
   private void publishedPost(UUID author) {

@@ -18,9 +18,21 @@ $jwtRng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
 try { $jwtRng.GetBytes($jwtBytes) } finally { $jwtRng.Dispose() }
 $jwtSecret = ([System.BitConverter]::ToString($jwtBytes)).Replace('-', '')
 
+$dbName = 'opensource_pingpong_dev'
+$dbUser = 'opensource_pingpong'
 $env:PGPASSWORD = $adminPassword
 try {
-    & $psql -w -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE opensource_pingpong PASSWORD '$projectPassword';" | Out-Null
+    $roleExists = & $psql -w -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$dbUser'"
+    if ($roleExists -eq '1') {
+        & $psql -w -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE $dbUser PASSWORD '$projectPassword';" | Out-Null
+    } else {
+        & $psql -w -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $dbUser LOGIN PASSWORD '$projectPassword';" | Out-Null
+    }
+    & $psql -w -h 127.0.0.1 -p 5432 -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$dbName'" | ForEach-Object {
+        if ($_ -ne '1') {
+            & $psql -w -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $dbName OWNER $dbUser;" | Out-Null
+        }
+    }
 } finally {
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
 }

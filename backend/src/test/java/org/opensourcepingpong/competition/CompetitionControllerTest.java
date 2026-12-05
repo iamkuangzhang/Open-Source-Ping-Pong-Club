@@ -27,6 +27,23 @@ class CompetitionControllerTest {
 
   @BeforeEach void setup() { controller = new CompetitionController(jdbc, auth, schedules, ratings); }
 
+  @Test void publicCompetitionListExcludesDrafts() {
+    when(jdbc.queryForList(contains("status<>'DRAFT'"))).thenReturn(List.of());
+
+    controller.list();
+
+    verify(jdbc).queryForList(contains("status<>'DRAFT'"));
+  }
+
+  @Test void publicCompetitionDetailExcludesDrafts() {
+    when(jdbc.queryForList(contains("status<>'DRAFT'"), eq(competition))).thenReturn(List.of());
+
+    assertEquals("COMPETITION_NOT_FOUND", assertThrows(BusinessException.class,
+        () -> controller.detail(competition)).code());
+
+    verify(jdbc).queryForList(contains("status<>'DRAFT'"), eq(competition));
+  }
+
   @Test void rejectsInvalidCompetitionTimesBeforeInsert() {
     Instant now = Instant.now();
     var request = new CompetitionController.Create("Test", null, CompetitionType.RATED,
@@ -110,8 +127,8 @@ class CompetitionControllerTest {
   }
 
   @Test void updateRejectsQuotaBelowActiveEntries() {
-    when(jdbc.queryForList(startsWith("select status from competitions"), eq(competition)))
-        .thenReturn(List.of(Map.of("status", "REGISTRATION")));
+    when(jdbc.queryForList(startsWith("select status,registration_scope from competitions"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC")));
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries"),
         eq(Integer.class), eq(competition))).thenReturn(5);
     Instant now = Instant.now();
@@ -122,6 +139,41 @@ class CompetitionControllerTest {
     assertEquals("COMPETITION_CAPACITY_BELOW_ENTRIES", assertThrows(BusinessException.class,
         () -> controller.update(principal, competition, request)).code());
     verify(jdbc, never()).update(startsWith("update competitions set title=?"), any(Object[].class));
+  }
+
+  @Test void updateRejectsMembersOnlyScopeWhenNonMemberRegistrationsExist() {
+    when(jdbc.queryForList(startsWith("select status,registration_scope from competitions"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC")));
+    when(jdbc.queryForObject(startsWith("select count(*) from competition_entries where"),
+        eq(Integer.class), eq(competition))).thenReturn(1);
+    when(jdbc.queryForObject(startsWith("select count(*) from competition_entries e"),
+        eq(Integer.class), eq(competition))).thenReturn(1);
+    Instant now = Instant.now();
+    var request = new CompetitionController.Create("Test", null, CompetitionType.DAILY,
+        CompetitionFormat.SINGLE_ELIMINATION, "MEMBERS_ONLY", false, 8, 3, "Gym",
+        now, now.plusSeconds(3600), now.plusSeconds(7200));
+
+    assertEquals("COMPETITION_SCOPE_CHANGE_BLOCKED", assertThrows(BusinessException.class,
+        () -> controller.update(principal, competition, request)).code());
+    verify(jdbc, never()).update(startsWith("update competitions set title=?"), any(Object[].class));
+  }
+
+  @Test void updateAllowsMembersOnlyScopeWithoutNonMemberRegistrations() {
+    when(jdbc.queryForList(startsWith("select status,registration_scope from competitions"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC")));
+    when(jdbc.queryForObject(startsWith("select count(*) from competition_entries where"),
+        eq(Integer.class), eq(competition))).thenReturn(1);
+    when(jdbc.queryForObject(startsWith("select count(*) from competition_entries e"),
+        eq(Integer.class), eq(competition))).thenReturn(0);
+    when(jdbc.update(startsWith("update competitions set title=?"), any(Object[].class))).thenReturn(1);
+    Instant now = Instant.now();
+    var request = new CompetitionController.Create("Test", null, CompetitionType.DAILY,
+        CompetitionFormat.SINGLE_ELIMINATION, "MEMBERS_ONLY", false, 8, 3, "Gym",
+        now, now.plusSeconds(3600), now.plusSeconds(7200));
+
+    controller.update(principal, competition, request);
+
+    verify(jdbc).update(startsWith("update competitions set title=?"), any(Object[].class));
   }
 
   @Test void approvingEntryRejectsWhenApprovedQuotaIsReached() {

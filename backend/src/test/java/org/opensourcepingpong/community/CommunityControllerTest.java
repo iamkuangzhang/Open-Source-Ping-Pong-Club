@@ -116,6 +116,46 @@ class CommunityControllerTest {
     verify(jdbc).update(startsWith("update notifications set read_at"), any(Timestamp.class), eq(user));
   }
 
+  @Test
+  void playPostCapacityCannotDropBelowJoinedParticipants() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MEETUP")))
+        .thenReturn(List.of(Map.of("author_user_id", user)));
+    when(jdbc.queryForObject(startsWith("select count(*) from meetup_participants"), eq(Integer.class), eq(post)))
+        .thenReturn(2);
+
+    var error = assertThrows(BusinessException.class,
+        () -> controller.updatePlayPost(principal, post, create(1)));
+
+    assertEquals("PLAY_POST_CAPACITY_BELOW_PARTICIPANTS", error.code());
+    verify(jdbc, never()).update(startsWith("update community_posts"), any(Object[].class));
+  }
+
+  @Test
+  void playPostCapacityCanBeRaisedAboveJoinedParticipants() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MEETUP")))
+        .thenReturn(List.of(Map.of("author_user_id", user)));
+    when(jdbc.queryForObject(startsWith("select count(*) from meetup_participants"), eq(Integer.class), eq(post)))
+        .thenReturn(2);
+    when(jdbc.update(startsWith("update community_posts"), any(Object[].class))).thenReturn(1);
+
+    controller.updatePlayPost(principal, post, create(4));
+
+    verify(jdbc).update(startsWith("update community_posts"), any(Object[].class));
+  }
+
+  @Test
+  void communityPostDetailAppliesSameLifecycleFilterAsList() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(contains("p.status<>'DELETED'"), eq(post))).thenReturn(List.of());
+
+    var error = assertThrows(BusinessException.class, () -> controller.detail(null, post));
+
+    assertEquals("COMMUNITY_POST_NOT_FOUND", error.code());
+    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post));
+  }
+
   private static CommunityController.Create create(Integer maxParticipants) {
     return new CommunityController.Create("标题", "内容", "PUBLIC", null, maxParticipants, Instant.now(), "球馆", "contact", "10");
   }

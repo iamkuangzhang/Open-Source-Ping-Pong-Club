@@ -62,6 +62,11 @@ export type ArrangeResult = {
   expected: number
   actual: number
   consistent: boolean
+  mismatches: number
+}
+
+function arrangementKey(round: number, match: number | undefined, playerA?: string | null, playerB?: string | null): string {
+  return `${round}|${match ?? ''}|${playerA ?? '-'}|${playerB ?? '-'}`
 }
 
 export type AppNotification = {
@@ -190,7 +195,7 @@ function messageOf(error: unknown) {
   const apiError = error as ApiError
   const businessMessages: Record<string, string> = {
     COMPETITION_ALREADY_REGISTERED: '你已经报名该赛事，无需重复提交',
-    COMPETITION_FULL: '报名人数已满，暂时无法加入',
+    COMPETITION_FULL: '已通过人数已达赛事人数上限，无法再通过新的报名',
     COMPETITION_REGISTRATION_CLOSED: '当前不在报名时间内，报名入口已关闭',
     ENTRY_NOT_FOUND: '未找到你的报名记录，可能已被赛事方移除',
     COMPETITION_INSUFFICIENT_PARTICIPANTS: '已通过审核的选手不足两人，暂时无法关闭报名'
@@ -285,8 +290,10 @@ export const useAppStore = defineStore('app', {
     forumReportsPages: 1,
     forumReportsTotal: 0,
     forumReportsStatus: 'idle' as SectionStatus,
+    forumReportCounts: { PENDING: 0, HIDDEN: 0, DISMISSED: 0 } as Record<ForumReportStatus, number>,
     forumModerateAccess: false,
     forumModerateChecked: false,
+    forumModerateError: '' as '' | 'FORBIDDEN' | 'UNAUTHORIZED' | 'NETWORK',
     competitionsStatus: 'idle' as SectionStatus,
     leaderboardStatus: 'idle' as SectionStatus,
     announcementsStatus: 'idle' as SectionStatus,
@@ -351,8 +358,10 @@ export const useAppStore = defineStore('app', {
       this.adminAccess = false
       this.forumModerateAccess = false
       this.forumModerateChecked = false
+      this.forumModerateError = ''
       this.forumReports = []
       this.forumReportsStatus = 'idle'
+      this.forumReportCounts = { PENDING: 0, HIDDEN: 0, DISMISSED: 0 }
       this.forumReport = null
       this.forumPost = null
       this.forumPostStatus = 'idle'
@@ -590,11 +599,12 @@ export const useAppStore = defineStore('app', {
         await this.loadCompetitionDetail()
       }, approve ? '报名已通过' : '报名已拒绝')
     },
-    async loadCompetitionEntries(id = this.selectedCompetitionId) {
-      if (!id) return
+    async loadCompetitionEntries(id?: string) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
       this.entriesStatus = 'loading'
       try {
-        this.entries = await api.get<CompetitionEntry[]>(`/admin/competitions/${id}/entries`) || []
+        this.entries = await api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`) || []
         this.entriesStatus = this.entries.length ? 'success' : 'empty'
       } catch (error) {
         this.entries = []
@@ -603,13 +613,14 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async loadArrangePreview(id = this.selectedCompetitionId, seed = Date.now()) {
-      if (!id) return
+    async loadArrangePreview(id?: string, seed = Date.now()) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
       this.arrangePreviewStatus = 'loading'
       this.arrangeSeed = seed
       this.error = ''
       try {
-        this.arrangePreview = await api.get<ArrangePreview>(`/admin/competitions/${id}/arrangement-preview?seed=${seed}`)
+        this.arrangePreview = await api.get<ArrangePreview>(`/admin/competitions/${targetId}/arrangement-preview?seed=${seed}`)
         this.arrangePreviewStatus = this.arrangePreview?.matches?.length ? 'success' : 'empty'
       } catch (error) {
         this.arrangePreview = null
@@ -618,39 +629,63 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async confirmArrangement(id = this.selectedCompetitionId) {
-      if (!id) return
-      const expected = this.arrangePreview?.matches.length || 0
+    async confirmArrangement(id?: string) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
+      const previewMatches = this.arrangePreview?.matches || []
+      const expected = previewMatches.length
       this.arrangeResult = null
       await this.run(async () => {
-        await api.post(`/admin/competitions/${id}/arrange`, { seed: this.arrangeSeed })
-        const schedule = await api.get<Match[]>(`/competitions/${id}/schedule`)
+        await api.post(`/admin/competitions/${targetId}/arrange`, { seed: this.arrangeSeed })
+        const schedule = await api.get<Match[]>(`/competitions/${targetId}/schedule`)
         this.schedule = schedule || []
-        this.arrangeResult = { expected, actual: this.schedule.length, consistent: expected === this.schedule.length }
-        this.selectedCompetition = await api.get<Competition>(`/competitions/${id}`)
+        // 逐场核对轮次、场次与双方选手，避免仅凭场次数判定预览与确认一致
+        const remaining = new Map<string, number>()
+        for (const match of previewMatches) {
+          const key = arrangementKey(match.round, match.match, match.playerA, match.playerB)
+          remaining.set(key, (remaining.get(key) || 0) + 1)
+        }
+        let mismatches = 0
+        for (const match of this.schedule) {
+          const key = arrangementKey(match.round_number, match.match_number, match.player_a_user_id, match.player_b_user_id)
+          const count = remaining.get(key) || 0
+          if (count > 0) remaining.set(key, count - 1)
+          else mismatches++
+        }
+        for (const count of remaining.values()) mismatches += count
+        this.arrangeResult = {
+          expected,
+          actual: this.schedule.length,
+          consistent: mismatches === 0 && expected === this.schedule.length,
+          mismatches
+        }
+        this.selectedCompetition = await api.get<Competition>(`/competitions/${targetId}`)
         await this.loadCompetitions().catch(() => undefined)
-        await this.loadCompetitionEntries(id).catch(() => undefined)
+        await this.loadCompetitionEntries(targetId).catch(() => undefined)
       }, '正式赛程已生成')
     },
     async selectCompetition(id: string) {
       this.selectedCompetitionId = id
       await this.loadCompetitionDetail(id)
     },
-    async loadCompetitionDetail(id = this.selectedCompetitionId) {
-      if (!id) return
-      const [detail, schedule, entries, myEntry] = await Promise.all([
-        api.get<Competition>(`/competitions/${id}`),
-        api.get<Match[]>(`/competitions/${id}/schedule`).catch(() => []),
-        api.get<CompetitionEntry[]>(`/admin/competitions/${id}/entries`).catch(() => []),
-        this.signedIn ? api.get<CompetitionEntry | null>(`/competitions/${id}/entries/me`).catch(() => null) : Promise.resolve(null)
+    async loadCompetitionDetail(id?: string) {
+      const targetId = id || this.selectedCompetitionId
+      if (!targetId) return
+      const [detail, schedule, entriesResult, myEntry] = await Promise.all([
+        api.get<Competition>(`/competitions/${targetId}`),
+        api.get<Match[]>(`/competitions/${targetId}/schedule`).catch(() => []),
+        api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`)
+          .then(items => ({ ok: true as const, items: items || [] }))
+          .catch(() => ({ ok: false as const, items: [] as CompetitionEntry[] })),
+        this.signedIn ? api.get<CompetitionEntry | null>(`/competitions/${targetId}/entries/me`).catch(() => null) : Promise.resolve(null)
       ])
       this.selectedCompetition = detail
       this.schedule = schedule || []
-      this.entries = entries || []
-      this.entriesStatus = this.entries.length ? 'success' : 'empty'
+      this.entries = entriesResult.items
+      this.entriesStatus = !entriesResult.ok ? 'error' : this.entries.length ? 'success' : 'empty'
       this.myEntry = myEntry || null
-      this.syncJoinedIds(id, Boolean(this.myEntry))
-      this.selectedCompetitionId = id
+      this.syncJoinedIds(targetId, Boolean(this.myEntry))
+      this.selectedCompetitionId = targetId
     },
     /** 以服务端返回的本人报名记录为准，同步本地用于列表渲染的收藏式状态。 */
     syncJoinedIds(id: string, joined: boolean) {
@@ -792,6 +827,18 @@ export const useAppStore = defineStore('app', {
         if (apiError.statusCode !== 404) throw error
       }
     },
+    async loadMyForumReport(postId: string) {
+      if (!this.signedIn) {
+        this.forumReport = null
+        return
+      }
+      try {
+        this.forumReport = await api.get<ForumReport | null>(`/forum/posts/${postId}/reports/me`)
+      } catch (error) {
+        this.forumReport = null
+        console.error('[forum-report] my report load failed', error)
+      }
+    },
     async loadForumComments(postId: string, page = 1, append = false) {
       if (!append) this.forumCommentsStatus = 'loading'
       try {
@@ -833,10 +880,21 @@ export const useAppStore = defineStore('app', {
       this.success = ''
       try {
         await api.delete(`/forum/posts/${postId}/comments/${commentId}`)
-        this.forumComments = this.forumComments.filter(item => item.id !== commentId)
-        this.forumCommentsTotal = Math.max(0, this.forumCommentsTotal - 1)
-        this.forumCommentsStatus = this.forumComments.length ? 'success' : 'empty'
         this.success = '评论已删除'
+        const currentPage = this.forumCommentsPage
+        try {
+          // 重新拉取当前页，使 total / pages 与服务端一致，避免分页游标错位
+          await this.loadForumComments(postId, currentPage, false)
+          if (!this.forumComments.length && currentPage > 1) {
+            await this.loadForumComments(postId, currentPage - 1, false)
+          }
+        } catch (reloadError) {
+          // 重载失败时退化为本地移除，保证界面与已完成的删除操作一致
+          console.error('[forum-comments] reload after delete failed', reloadError)
+          this.forumComments = this.forumComments.filter(item => item.id !== commentId)
+          this.forumCommentsTotal = Math.max(0, this.forumCommentsTotal - 1)
+          this.forumCommentsStatus = this.forumComments.length ? 'success' : 'empty'
+        }
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
@@ -858,11 +916,12 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async loadForumReports(status: ForumReportStatus = this.forumReportsFilter, page = 1) {
-      this.forumReportsFilter = status
+    async loadForumReports(status?: ForumReportStatus, page = 1) {
+      const targetStatus = status || this.forumReportsFilter
+      this.forumReportsFilter = targetStatus
       this.forumReportsStatus = 'loading'
       try {
-        const result = await api.get<PageResult<ForumReport>>(`/admin/forum/reports?status=${status}&page=${page}&size=${FORUM_PAGE_SIZE}`)
+        const result = await api.get<PageResult<ForumReport>>(`/admin/forum/reports?status=${targetStatus}&page=${page}&size=${FORUM_PAGE_SIZE}`)
         this.forumReports = result?.items || []
         this.forumReportsPage = result?.page || page
         this.forumReportsPages = Math.max(1, result?.pages || 1)
@@ -870,16 +929,29 @@ export const useAppStore = defineStore('app', {
         this.forumReportsStatus = this.forumReports.length ? 'success' : 'empty'
         this.forumModerateAccess = true
         this.forumModerateChecked = true
+        this.forumModerateError = ''
       } catch (error) {
         const apiError = error as ApiError
         this.forumReports = []
         this.forumReportsStatus = 'error'
-        if (apiError.statusCode === 403) {
-          this.forumModerateAccess = false
-          this.forumModerateChecked = true
-        }
+        this.forumModerateAccess = false
+        this.forumModerateChecked = true
+        this.forumModerateError = apiError.statusCode === 403 ? 'FORBIDDEN'
+          : apiError.statusCode === 401 ? 'UNAUTHORIZED' : 'NETWORK'
         console.error('[forum-reports] load failed', error)
         throw error
+      }
+    },
+    async loadForumReportSummary() {
+      try {
+        const counts = await api.get<Record<ForumReportStatus, number>>('/admin/forum/reports/summary')
+        this.forumReportCounts = {
+          PENDING: Number(counts?.PENDING || 0),
+          HIDDEN: Number(counts?.HIDDEN || 0),
+          DISMISSED: Number(counts?.DISMISSED || 0)
+        }
+      } catch (error) {
+        console.error('[forum-reports] summary load failed', error)
       }
     },
     async reviewForumReport(reportId: string, action: 'HIDE' | 'DISMISS', note: string) {
@@ -889,6 +961,7 @@ export const useAppStore = defineStore('app', {
         await api.put(`/admin/forum/reports/${reportId}`, { action, note: note.trim() })
         this.success = action === 'HIDE' ? '已隐藏该内容，公开页面不再展示' : '已驳回该举报'
         await this.loadForumReports(this.forumReportsFilter, this.forumReportsPage)
+        await this.loadForumReportSummary()
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
@@ -898,13 +971,18 @@ export const useAppStore = defineStore('app', {
       if (!this.accessToken) {
         this.forumModerateAccess = false
         this.forumModerateChecked = true
+        this.forumModerateError = 'UNAUTHORIZED'
         return
       }
       try {
         await api.get<PageResult<ForumReport>>('/admin/forum/reports?size=1')
         this.forumModerateAccess = true
+        this.forumModerateError = ''
       } catch (error) {
-        if ((error as ApiError).statusCode === 403) this.forumModerateAccess = false
+        const apiError = error as ApiError
+        this.forumModerateAccess = false
+        this.forumModerateError = apiError.statusCode === 403 ? 'FORBIDDEN'
+          : apiError.statusCode === 401 ? 'UNAUTHORIZED' : 'NETWORK'
       } finally {
         this.forumModerateChecked = true
       }

@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -132,9 +133,19 @@ public class ForumController {
   ApiResponse<Map<String, Object>> reportStatus(@AuthenticationPrincipal AuthPrincipal principal,
       @PathVariable UUID reportId) {
     return ApiResponse.ok(one("""
-        select id, post_id, reason, status, created_at, reviewed_at
+        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
         from forum_reports where id=? and reporter_user_id=?
         """, "FORUM_REPORT_NOT_FOUND", reportId, principal.userId()));
+  }
+
+  @GetMapping("/forum/posts/{postId}/reports/me")
+  ApiResponse<Map<String, Object>> myReport(@AuthenticationPrincipal AuthPrincipal principal,
+      @PathVariable UUID postId) {
+    var rows = jdbc.queryForList("""
+        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
+        from forum_reports where post_id=? and reporter_user_id=?
+        """, postId, principal.userId());
+    return ApiResponse.ok(rows.isEmpty() ? null : rows.getFirst());
   }
 
   @GetMapping("/admin/forum/reports")
@@ -148,6 +159,17 @@ public class ForumController {
         p.content as post_content, p.status as post_status
         """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.status=?",
         "r.created_at desc, r.id desc", page, size, status.name());
+  }
+
+  @GetMapping("/admin/forum/reports/summary")
+  ApiResponse<Map<String, Long>> reportSummary(@AuthenticationPrincipal AuthPrincipal principal) {
+    authorization.require(principal.userId(), Permission.FORUM_MODERATE);
+    Map<String, Long> counts = new LinkedHashMap<>();
+    for (ReportStatus status : ReportStatus.values()) {
+      long count = jdbc.queryForObject("select count(*) from forum_reports where status=?", Long.class, status.name());
+      counts.put(status.name(), count);
+    }
+    return ApiResponse.ok(counts);
   }
 
   @PutMapping("/admin/forum/reports/{reportId}")
@@ -205,7 +227,8 @@ public class ForumController {
     args.add((page - 1L) * size);
     var items = jdbc.queryForList("select " + fields + source + " order by " + order + " limit ? offset ?",
         args.toArray());
-    return ApiResponse.ok(new Page(items, page, size, total, total / size + (total % size == 0 ? 0 : 1)));
+    long pages = Math.max(1, total / size + (total % size == 0 ? 0 : 1));
+    return ApiResponse.ok(new Page(items, page, size, total, pages));
   }
 
   private static BusinessException invalidPageOrCategory() {

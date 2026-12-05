@@ -13,8 +13,10 @@
 | POST `/forum/posts/{postId}/comments` | 登录；请求体为 `content`，返回评论 `id`。 |
 | DELETE `/forum/posts/{postId}/comments/{commentId}` | 评论作者或有论坛管理权限的用户。 |
 | POST `/forum/posts/{postId}/reports` | 登录；请求体为 `reason`，返回举报 `id`。同一用户对同一帖子再次举报返回 409 和 `FORUM_REPORT_DUPLICATE`。 |
-| GET `/forum/reports/{reportId}` | 举报人；查看本人提交的举报和处理状态。 |
+| GET `/forum/reports/{reportId}` | 举报人；查看本人提交的举报和处理状态，返回 `review_note` 与 `reviewed_by`。 |
+| GET `/forum/posts/{postId}/reports/me` | 登录；按帖子查询当前用户的举报记录，含处理状态与处理说明；未举报时返回空数据。 |
 | GET `/admin/forum/reports` | 论坛管理权限；支持 `page`、`size` 和 `status`。状态为 `PENDING`（默认）、`DISMISSED`、`HIDDEN`。 |
+| GET `/admin/forum/reports/summary` | 论坛管理权限；返回 `PENDING`、`HIDDEN`、`DISMISSED` 三种状态的举报数量，供管理页展示各筛选页签计数。 |
 | PUT `/admin/forum/reports/{reportId}` | 论坛管理权限；请求体为 `action`（`HIDE` 或 `DISMISS`）和 `note`。仅待处理的举报可处理。 |
 
 隐藏帖子同时关闭公开详情和评论访问。处理动作会保存处理人、时间、说明，并写入 `audit_logs`。论坛管理沿用现有组织管理角色范围。

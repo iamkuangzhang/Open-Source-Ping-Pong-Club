@@ -32,13 +32,28 @@ const filteredEntries = computed<CompetitionEntry[]>(() => filter.value === 'ALL
 const approved = computed(() => store.approvedEntryCount)
 const pending = computed(() => store.pendingEntryCount)
 const rejected = computed(() => store.rejectedEntryCount)
+// 后端报名校验按「待审核 + 已通过」占位计满；审核通过仅按已通过计满。两者口径不同，分别展示。
+const claimed = computed(() => pending.value + approved.value)
 const countOf = (key: EntryFilter) => key === 'ALL'
   ? store.entries.length
   : key === 'PENDING' ? pending.value : key === 'APPROVED' ? approved.value : rejected.value
+const rosterConsistency = computed<'UNSET' | 'CONSISTENT' | 'FULL' | 'OVER'>(() => {
+  if (!capacity.value) return 'UNSET'
+  if (approved.value > capacity.value) return 'OVER'
+  if (approved.value === capacity.value) return 'FULL'
+  return 'CONSISTENT'
+})
+const consistencyLabel = computed(() => ({
+  UNSET: '未设置人数上限，名单不受名额约束',
+  CONSISTENT: '已通过人数与赛事人数上限一致',
+  FULL: '已通过人数已达赛事人数上限',
+  OVER: '已通过人数超过赛事人数上限'
+}[rosterConsistency.value]))
+const registrationFull = computed(() => capacity.value > 0 && claimed.value >= capacity.value)
 const quotaWarning = computed(() => {
-  if (!capacity.value) return ''
-  if (approved.value > capacity.value) return `已通过人数超过赛事人数上限（${approved.value} / ${capacity.value}），请先拒绝部分报名`
-  if (approved.value === capacity.value) return `已通过人数已达赛事人数上限（${approved.value} / ${capacity.value}），无法再通过新的报名`
+  if (rosterConsistency.value === 'OVER') return `已通过人数超过赛事人数上限（${approved.value} / ${capacity.value}），请先拒绝部分报名`
+  if (rosterConsistency.value === 'FULL') return `已通过人数已达赛事人数上限（${approved.value} / ${capacity.value}），无法再通过新的报名`
+  if (registrationFull.value) return `报名名额已被待审核与已通过报名占满（${claimed.value} / ${capacity.value}），新报名将被后端拒绝，请先审核现有名单`
   return ''
 })
 const closeBlockedHint = computed(() => approved.value >= 2
@@ -58,6 +73,10 @@ function entryName(entry: CompetitionEntry) {
 }
 
 async function review(entry: CompetitionEntry, approve: boolean) {
+  if (store.entriesStatus === 'error') {
+    uni.showToast({ title: '名单加载失败，请重试后再审核', icon: 'none' })
+    return
+  }
   if (!registrationOpen.value) {
     uni.showToast({ title: '当前赛事状态不允许审核报名', icon: 'none' })
     return
@@ -117,9 +136,10 @@ async function retry() {
       <view class="stat-strip entry-stats">
         <view class="stat-item"><text class="stat-value">{{ approved }}</text><text class="stat-label">已通过</text></view>
         <view class="stat-item"><text class="stat-value">{{ pending }}</text><text class="stat-label">待审核</text></view>
-        <view class="stat-item"><text class="stat-value">{{ capacity || '—' }}</text><text class="stat-label">人数上限</text></view>
+        <view class="stat-item"><text class="stat-value">{{ capacity ? `${claimed}/${capacity}` : '—' }}</text><text class="stat-label">报名占位/上限</text></view>
       </view>
-      <text class="consistency">{{ approved }} / {{ capacity || '—' }} 人已确认参赛，赛事编排将按已通过名单生成</text>
+      <text class="consistency">{{ approved }} / {{ capacity || '—' }} 人已确认参赛 · {{ consistencyLabel }}，赛事编排将按已通过名单生成</text>
+      <text v-if="capacity" class="consistency">报名占位 {{ claimed }} / {{ capacity }}（待审核 {{ pending }} + 已通过 {{ approved }}），占位已满时新报名会被拒绝</text>
 
       <view v-if="store.success" class="notice notice-success">{{ store.success }}</view>
       <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
@@ -135,8 +155,14 @@ async function retry() {
         >{{ item.label }} {{ countOf(item.key) }}</button>
       </view>
 
+      <ErrorState
+        v-if="store.entriesStatus === 'error'"
+        title="名单加载失败"
+        description="人数统计暂不可用，请重试后再进行审核操作"
+        @retry="retry"
+      />
       <EmptyState
-        v-if="!filteredEntries.length"
+        v-else-if="!filteredEntries.length"
         :title="store.entries.length ? '该状态下没有报名记录' : '暂无报名记录'"
         :description="store.entries.length ? '切换到其他状态查看' : '球友报名后会出现在这里'"
       />
@@ -159,7 +185,7 @@ async function retry() {
               >拒绝</button>
               <button
                 class="btn btn-primary btn-small"
-                :disabled="reviewingId === entry.id || (capacity > 0 && approved >= capacity)"
+                :disabled="reviewingId === entry.id || store.entriesStatus === 'error' || rosterConsistency === 'FULL' || rosterConsistency === 'OVER'"
                 @click="review(entry, true)"
               >通过</button>
             </view>
