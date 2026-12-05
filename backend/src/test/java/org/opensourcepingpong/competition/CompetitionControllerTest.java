@@ -27,6 +27,23 @@ class CompetitionControllerTest {
 
   @BeforeEach void setup() { controller = new CompetitionController(jdbc, auth, schedules, ratings); }
 
+  @Test void publicCompetitionListExcludesDrafts() {
+    when(jdbc.queryForList(contains("status<>'DRAFT'"))).thenReturn(List.of());
+
+    controller.list();
+
+    verify(jdbc).queryForList(contains("status<>'DRAFT'"));
+  }
+
+  @Test void publicCompetitionDetailExcludesDrafts() {
+    when(jdbc.queryForList(contains("status<>'DRAFT'"), eq(competition))).thenReturn(List.of());
+
+    assertEquals("COMPETITION_NOT_FOUND", assertThrows(BusinessException.class,
+        () -> controller.detail(competition)).code());
+
+    verify(jdbc).queryForList(contains("status<>'DRAFT'"), eq(competition));
+  }
+
   @Test void rejectsInvalidCompetitionTimesBeforeInsert() {
     Instant now = Instant.now();
     var request = new CompetitionController.Create("Test", null, CompetitionType.RATED,

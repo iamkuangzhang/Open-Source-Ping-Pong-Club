@@ -21,8 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class CompetitionController {
   private final JdbcTemplate jdbc; private final AuthorizationService auth; private final ScheduleService schedules; private final RatingSettlementService ratings;
   public CompetitionController(JdbcTemplate jdbc, AuthorizationService auth, ScheduleService schedules, RatingSettlementService ratings){this.jdbc=jdbc;this.auth=auth;this.schedules=schedules;this.ratings=ratings;}
-  @GetMapping("/competitions") ApiResponse<?> list(){return ApiResponse.ok(jdbc.queryForList("select id,title,competition_type,format,status,location,registration_end,start_time from competitions order by created_at desc"));}
-  @GetMapping("/competitions/{id}") ApiResponse<?> detail(@PathVariable UUID id){var rows=jdbc.queryForList("select * from competitions where id=?",id);if(rows.isEmpty())throw missing();return ApiResponse.ok(rows.getFirst());}
+  @GetMapping("/competitions") ApiResponse<?> list(){return ApiResponse.ok(jdbc.queryForList("select id,title,competition_type,format,status,location,registration_end,start_time from competitions where status<>'DRAFT' order by created_at desc"));}
+  @GetMapping("/competitions/{id}") ApiResponse<?> detail(@PathVariable UUID id){var rows=jdbc.queryForList("select * from competitions where id=? and status<>'DRAFT'",id);if(rows.isEmpty())throw missing();return ApiResponse.ok(rows.getFirst());}
   @PostMapping("/admin/competitions") ApiResponse<Map<String,UUID>> create(@AuthenticationPrincipal AuthPrincipal p,@Valid @RequestBody Create r){
     auth.require(p.userId(),Permission.COMPETITION_CREATE); validate(r);
     UUID id=UUID.randomUUID();
