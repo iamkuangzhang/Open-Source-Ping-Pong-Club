@@ -15,7 +15,35 @@ import org.springframework.transaction.annotation.Transactional;
 public class ScheduleService {
  private final JdbcTemplate jdbc;private final AuthorizationService auth;
  public ScheduleService(JdbcTemplate jdbc,AuthorizationService auth){this.jdbc=jdbc;this.auth=auth;}
- public Map<String,Object> preview(UUID admin,UUID competition,long seed){auth.require(admin,Permission.COMPETITION_MANAGE);var c=one("select format,status from competitions where id=?",competition,"COMPETITION_NOT_FOUND");if(!"ARRANGING".equals(c.get("status")))throw state();List<UUID> users=approved(competition);String format=(String)c.get("format");List<Map<String,Object>> matches=new ArrayList<>();if("SINGLE_ELIMINATION".equals(format)){List<UUID> slots=SingleEliminationBracketGenerator.arrange(users,seed);int rounds=Integer.numberOfTrailingZeros(slots.size());for(int round=1;round<=rounds;round++){int count=slots.size()>>round;for(int match=1;match<=count;match++){UUID a=round==1?slots.get((match-1)*2):null,b=round==1?slots.get((match-1)*2+1):null;Map<String,Object> row=new LinkedHashMap<>();row.put("round",round);row.put("match",match);row.put("playerA",a);row.put("playerB",b);row.put("bye",round==1&&(a==null||b==null));row.put("nextMatch",round<rounds?(match+1)/2:null);matches.add(row);}}}else{var rounds=RoundRobinScheduleGenerator.generate(users);int matchNumber=1;for(int round=0;round<rounds.size();round++)for(var pair:rounds.get(round)){Map<String,Object> row=new LinkedHashMap<>();row.put("round",round+1);row.put("match",matchNumber++);row.put("playerA",pair.a());row.put("playerB",pair.b());matches.add(row);}}return Map.of("format",format,"seed",seed,"participantCount",users.size(),"matches",matches);}
+ public Map<String,Object> preview(UUID admin,UUID competition,long seed){auth.require(admin,Permission.COMPETITION_MANAGE);var c=one("select format,status from competitions where id=?",competition,"COMPETITION_NOT_FOUND");if(!"ARRANGING".equals(c.get("status")))throw state();List<UUID> users=approved(competition);String format=(String)c.get("format");List<Map<String,Object>> matches=new ArrayList<>();if("SINGLE_ELIMINATION".equals(format)){
+  List<UUID> slots=SingleEliminationBracketGenerator.arrange(users,seed);
+  int rounds=Integer.numberOfTrailingZeros(slots.size());
+  Map<Integer,Map<Integer,Map<String,Object>>> bracket=new HashMap<>();
+  for(int round=1;round<=rounds;round++){
+    bracket.put(round,new LinkedHashMap<>());
+    int count=slots.size()>>round;
+    for(int match=1;match<=count;match++){
+      Map<String,Object> row=new LinkedHashMap<>();
+      row.put("round",round);row.put("match",match);
+      row.put("playerA",null);row.put("playerB",null);
+      row.put("bye",false);row.put("nextMatch",round<rounds?(match+1)/2:null);
+      bracket.get(round).put(match,row);matches.add(row);
+    }
+  }
+  int firstRoundMatches=slots.size()>>1;
+  for(int match=1;match<=firstRoundMatches;match++){
+    UUID a=slots.get((match-1)*2),b=slots.get((match-1)*2+1);
+    Map<String,Object> row=bracket.get(1).get(match);
+    row.put("playerA",a);row.put("playerB",b);
+    if(a==null||b==null){
+      row.put("bye",true);
+      if(rounds>1){
+        Map<String,Object> next=bracket.get(2).get((match+1)/2);
+        next.put(match%2==1?"playerA":"playerB",a!=null?a:b);
+      }
+    }
+  }
+  }else{var rounds=RoundRobinScheduleGenerator.generate(users);int matchNumber=1;for(int round=0;round<rounds.size();round++)for(var pair:rounds.get(round)){Map<String,Object> row=new LinkedHashMap<>();row.put("round",round+1);row.put("match",matchNumber++);row.put("playerA",pair.a());row.put("playerB",pair.b());matches.add(row);}}return Map.of("format",format,"seed",seed,"participantCount",users.size(),"matches",matches);}
  @Transactional public void arrange(UUID admin,UUID competition,long seed){auth.require(admin,Permission.COMPETITION_MANAGE);var c=one("select format,best_of,status from competitions where id=? for update",competition,"COMPETITION_NOT_FOUND");if(!"ARRANGING".equals(c.get("status")))throw state();Integer existingStages=jdbc.queryForObject("select count(*) from competition_stages where competition_id=?",Integer.class,competition);if(existingStages!=null&&existingStages>0)throw state();List<UUID> users=approved(competition);UUID stage=UUID.randomUUID();String format=(String)c.get("format");jdbc.update("insert into competition_stages(id,competition_id,name,stage_type,stage_order)values(?,?,?, ?,1)",stage,competition,"主赛程","SINGLE_ELIMINATION".equals(format)?"KNOCKOUT":"GROUP");if("SINGLE_ELIMINATION".equals(format)) knockout(competition,stage,users,seed,((Number)c.get("best_of")).intValue());else robin(competition,stage,users,((Number)c.get("best_of")).intValue());String ready=CompetitionStateMachine.next(CompetitionStatus.ARRANGING,"ready").name();jdbc.update("update competitions set status=?,arrangement_seed=?,updated_at=? where id=?",ready,seed,Timestamp.from(Instant.now()),competition);}
  private List<UUID> approved(UUID competition){List<UUID> users=jdbc.queryForList("select user_id from competition_entries where competition_id=? and status='APPROVED' order by user_id",UUID.class,competition);if(users.size()<2)throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,"COMPETITION_INSUFFICIENT_PARTICIPANTS","参赛人数不足");return users;}
  private void knockout(UUID c,UUID stage,List<UUID> users,long seed,int best){List<UUID> slots=SingleEliminationBracketGenerator.arrange(users,seed);int size=slots.size(),rounds=Integer.numberOfTrailingZeros(size);Map<Integer,List<UUID>> matches=new HashMap<>();for(int round=1;round<=rounds;round++){int count=size>>(round);List<UUID> ids=new ArrayList<>();for(int n=1;n<=count;n++){UUID id=UUID.randomUUID();ids.add(id);jdbc.update("insert into matches(id,competition_id,stage_id,round_number,match_number,status,best_of)values(?,?,?,?,?,'READY',?)",id,c,stage,round,n,best);}matches.put(round,ids);}for(int r=1;r<rounds;r++)for(int i=0;i<matches.get(r).size();i++){UUID next=matches.get(r+1).get(i/2);jdbc.update("update matches set next_match_id=?,winner_to_slot=? where id=?",next,i%2==0?"A":"B",matches.get(r).get(i));}for(int i=0;i<size/2;i++){UUID id=matches.get(1).get(i),a=slots.get(i*2),b=slots.get(i*2+1);jdbc.update("update matches set player_a_user_id=?,player_b_user_id=? where id=?",a,b,id);if(a==null||b==null){UUID winner=a!=null?a:b;jdbc.update("update matches set status='COMPLETED',result_type='BYE',winner_user_id=?,completed_at=? where id=?",winner,Timestamp.from(Instant.now()),id);if(winner!=null)advance(id,winner);}}}
