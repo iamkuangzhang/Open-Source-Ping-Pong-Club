@@ -38,7 +38,9 @@ class ScheduleServiceTest {
         .thenReturn(List.of(Map.of("format", "ROUND_ROBIN", "status", "ARRANGING")));
     when(jdbc.queryForList(startsWith("select user_id"), eq(UUID.class), eq(competition))).thenReturn(players(4));
     var preview = service.preview(manager, competition, 42);
-    assertEquals(6, ((List<?>) preview.get("matches")).size());
+    var matches = (List<Map<String, Object>>) preview.get("matches");
+    assertEquals(6, matches.size());
+    assertEquals(List.of(1, 2, 3, 4, 5, 6), matches.stream().map(row -> row.get("match")).toList());
   }
 
   @Test void previewRejectsWrongState() {
