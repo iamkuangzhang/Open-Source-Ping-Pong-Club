@@ -112,7 +112,8 @@ function openSchedule() {
       <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
       <view v-if="store.arrangeResult" :class="['notice', store.arrangeResult.consistent ? 'notice-success' : 'notice-error']">
         预览 {{ store.arrangeResult.expected }} 场，正式赛程 {{ store.arrangeResult.actual }} 场，
-        {{ store.arrangeResult.consistent ? '预览与确认结果一致' : '与预览不一致，请联系管理员核查' }}
+        对阵差异 {{ store.arrangeResult.mismatches }} 场，
+        {{ store.arrangeResult.consistent ? '预览与确认结果一致' : '与预览不一致，请核查赛程' }}
       </view>
 
       <EmptyState

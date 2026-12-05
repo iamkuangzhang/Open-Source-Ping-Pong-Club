@@ -62,6 +62,11 @@ export type ArrangeResult = {
   expected: number
   actual: number
   consistent: boolean
+  mismatches: number
+}
+
+function arrangementKey(round: number, match: number | undefined, playerA?: string | null, playerB?: string | null): string {
+  return `${round}|${match ?? ''}|${playerA ?? '-'}|${playerB ?? '-'}`
 }
 
 export type AppNotification = {
@@ -615,7 +620,7 @@ export const useAppStore = defineStore('app', {
       this.arrangeSeed = seed
       this.error = ''
       try {
-        this.arrangePreview = await api.get<ArrangePreview>(`/admin/competitions/${id}/arrangement-preview?seed=${seed}`)
+        this.arrangePreview = await api.get<ArrangePreview>(`/admin/competitions/${targetId}/arrangement-preview?seed=${seed}`)
         this.arrangePreviewStatus = this.arrangePreview?.matches?.length ? 'success' : 'empty'
       } catch (error) {
         this.arrangePreview = null
@@ -627,16 +632,36 @@ export const useAppStore = defineStore('app', {
     async confirmArrangement(id?: string) {
       const targetId = id || this.selectedCompetitionId
       if (!targetId) return
-      const expected = this.arrangePreview?.matches.length || 0
+      const previewMatches = this.arrangePreview?.matches || []
+      const expected = previewMatches.length
       this.arrangeResult = null
       await this.run(async () => {
-        await api.post(`/admin/competitions/${id}/arrange`, { seed: this.arrangeSeed })
-        const schedule = await api.get<Match[]>(`/competitions/${id}/schedule`)
+        await api.post(`/admin/competitions/${targetId}/arrange`, { seed: this.arrangeSeed })
+        const schedule = await api.get<Match[]>(`/competitions/${targetId}/schedule`)
         this.schedule = schedule || []
-        this.arrangeResult = { expected, actual: this.schedule.length, consistent: expected === this.schedule.length }
-        this.selectedCompetition = await api.get<Competition>(`/competitions/${id}`)
+        // 逐场核对轮次、场次与双方选手，避免仅凭场次数判定预览与确认一致
+        const remaining = new Map<string, number>()
+        for (const match of previewMatches) {
+          const key = arrangementKey(match.round, match.match, match.playerA, match.playerB)
+          remaining.set(key, (remaining.get(key) || 0) + 1)
+        }
+        let mismatches = 0
+        for (const match of this.schedule) {
+          const key = arrangementKey(match.round_number, match.match_number, match.player_a_user_id, match.player_b_user_id)
+          const count = remaining.get(key) || 0
+          if (count > 0) remaining.set(key, count - 1)
+          else mismatches++
+        }
+        for (const count of remaining.values()) mismatches += count
+        this.arrangeResult = {
+          expected,
+          actual: this.schedule.length,
+          consistent: mismatches === 0 && expected === this.schedule.length,
+          mismatches
+        }
+        this.selectedCompetition = await api.get<Competition>(`/competitions/${targetId}`)
         await this.loadCompetitions().catch(() => undefined)
-        await this.loadCompetitionEntries(id).catch(() => undefined)
+        await this.loadCompetitionEntries(targetId).catch(() => undefined)
       }, '正式赛程已生成')
     },
     async selectCompetition(id: string) {
