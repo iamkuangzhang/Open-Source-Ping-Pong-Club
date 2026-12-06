@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { useAppStore } from '../../stores/app'
 import { apiAsset } from '../../services/api'
 import AppHeader from '../../components/AppHeader.vue'
@@ -26,7 +27,19 @@ const sectionTitle = computed(() => tab.value === 'ANNOUNCEMENT' ? '开源乓协
 const sectionSubtitle = computed(() => tab.value === 'ANNOUNCEMENT' ? '活动、赛事与成员通知' : tab.value === 'FORUM' ? '发帖交流、评论互动' : '球友发布的闲置器材信息')
 const loadingText = computed(() => tab.value === 'ANNOUNCEMENT' ? '正在加载公告' : tab.value === 'FORUM' ? '正在加载帖子' : '正在加载二手信息')
 const errorTitle = computed(() => tab.value === 'ANNOUNCEMENT' ? '暂时无法加载公告' : tab.value === 'FORUM' ? '暂时无法加载帖子' : '暂时无法加载二手信息')
-onMounted(() => store.bootstrap())
+let initialized = false
+function syncMarketChange(payload: { id: string; status: string }) {
+  store.marketPosts = store.marketPosts.map(item => item.id === payload.id ? { ...item, status: payload.status } : item)
+}
+onMounted(async () => {
+  uni.$on('market-posts:changed', syncMarketChange)
+  await store.bootstrap()
+  initialized = true
+})
+onUnmounted(() => uni.$off('market-posts:changed', syncMarketChange))
+onShow(() => {
+  if (initialized && tab.value === 'MARKET') store.loadMarketPosts().catch(() => undefined)
+})
 
 function selectTab(next: CommunityTab) {
   tab.value = next

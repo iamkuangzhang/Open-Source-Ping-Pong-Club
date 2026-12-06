@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useAppStore, type Post } from '../../stores/app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -24,10 +24,17 @@ const filterHint = computed(() => filter.value === 'FULL'
   : filter.value === 'OPEN' ? `${visible.value.length} 场可加入` : `${visible.value.length} 场约球`)
 
 let initialized = false
+function syncPlayChange(payload: { id: string; joined: boolean }) {
+  store.playPosts = store.playPosts.map(item => item.id === payload.id
+    ? { ...item, joined: payload.joined ? 1 : 0 }
+    : item)
+}
 onMounted(async () => {
+  uni.$on('play-posts:changed', syncPlayChange)
   await store.bootstrap()
   initialized = true
 })
+onUnmounted(() => uni.$off('play-posts:changed', syncPlayChange))
 onShow(() => {
   // 从详情页返回时以服务端状态刷新人数与加入状态，避免列表停留在旧数据。
   if (initialized) store.loadPlayPosts().catch(() => undefined)
@@ -61,8 +68,7 @@ async function join(id: string) {
             <view class="play-meta"><AppIcon name="location" size="sm" muted /><text>{{ item.location || '地点待定' }}</text></view>
             <view class="play-bottom">
               <view class="play-info"><text class="level">{{ playLevel(item) }}</text><view class="count"><AppIcon name="people" size="sm" muted /><text>{{ item.participant_count || 0 }} / {{ item.max_participants || '—' }} 人</text></view></view>
-              <button v-if="isJoined(item)" class="btn btn-secondary btn-small" disabled>已加入</button>
-              <button v-else-if="!isFull(item) && !isClosed(item)" class="btn btn-primary btn-small" @click.stop="join(item.id)">加入</button>
+              <button v-if="!isJoined(item) && !isFull(item) && !isClosed(item)" class="btn btn-primary btn-small" @click.stop="join(item.id)">加入</button>
               <view v-else class="detail-link"><text>查看详情</text><AppIcon name="chevron-right" size="sm" /></view>
             </view>
           </view>

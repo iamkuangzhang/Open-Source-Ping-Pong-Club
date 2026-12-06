@@ -799,6 +799,7 @@ export const useAppStore = defineStore('app', {
         this.playPosts = this.playPosts.map(item => item.id === id
           ? { ...item, joined: 1, participant_count: Number(item.participant_count || 0) + 1 }
           : item)
+        uni.$emit('play-posts:changed', { id, joined: true })
         await this.loadPlayPosts().catch(() => undefined)
       }, '已加入约球')
     },
@@ -808,6 +809,7 @@ export const useAppStore = defineStore('app', {
         this.playPosts = this.playPosts.map(item => item.id === id
           ? { ...item, joined: 0, participant_count: Math.max(0, Number(item.participant_count || 0) - 1) }
           : item)
+        uni.$emit('play-posts:changed', { id, joined: false })
         await this.loadPlayPosts().catch(() => undefined)
       }, '已退出约球')
     },
@@ -826,6 +828,8 @@ export const useAppStore = defineStore('app', {
     async markMarketSold(id: string) {
       await this.run(async () => {
         await api.post(`/market-posts/${id}/mark-sold`)
+        this.marketPosts = this.marketPosts.map(item => item.id === id ? { ...item, status: 'SOLD' } : item)
+        uni.$emit('market-posts:changed', { id, status: 'SOLD' })
         await this.loadMarketPosts().catch(() => undefined)
       }, '已标记售出')
     },

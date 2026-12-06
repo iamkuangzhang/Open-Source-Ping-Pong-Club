@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import AppTabBar from '../../components/AppTabBar.vue'
@@ -12,7 +13,16 @@ import { useAppStore } from '../../stores/app'
 import { formatDate, go } from '../../utils/ui'
 
 const store = useAppStore()
-onMounted(() => store.bootstrap())
+let initialized = false
+onMounted(async () => {
+  await store.bootstrap()
+  initialized = true
+})
+onShow(() => {
+  if (!initialized) return
+  // 从约球、二手详情返回首页时同步最新状态，不依赖手动刷新浏览器。
+  Promise.allSettled([store.loadPlayPosts(), store.loadMarketPosts()])
+})
 
 const rank = computed(() => store.rating
   ? store.leaderboard.findIndex((item) => item.user_id === store.rating?.user_id) + 1

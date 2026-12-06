@@ -16,6 +16,7 @@ const imageFailed = ref(false)
 const postId = ref('')
 const loading = ref(true)
 const failed = ref(false)
+const markingSold = ref(false)
 
 async function load(id: string) {
   loading.value = true
@@ -41,6 +42,21 @@ onLoad((query) => {
     failed.value = true
   }
 })
+
+async function markSold() {
+  if (!item.value || markingSold.value) return
+  markingSold.value = true
+  try {
+    await store.markMarketSold(item.value.id)
+    item.value = { ...item.value, status: 'SOLD' }
+    uni.showToast({ title: '已标记为已售', icon: 'none' })
+  } catch {
+    uni.showToast({ title: store.error || '操作失败，请重试', icon: 'none' })
+  } finally {
+    markingSold.value = false
+  }
+}
+
 const price = (value?: string) => value ? (value.startsWith('¥') ? value : `¥${value}`) : '价格面议'
 </script>
 
@@ -60,7 +76,10 @@ const price = (value?: string) => value ? (value.startsWith('¥') ? value : `¥$
       <view class="section"><text class="section-title">物品说明</text><text class="body-copy">{{ item.content }}</text></view>
       <view class="section contact"><text>联系方式</text><text>{{ item.contact || '请通过发布者联系' }}</text></view>
       <view class="trade-tip">平台仅提供信息展示。实际交易由双方自行完成，请当面核实器材状况并注意交易安全。</view>
-      <BottomAction v-if="store.me?.id === item.author_user_id && item.status !== 'SOLD'"><button class="btn btn-danger btn-block" @click="store.markMarketSold(item.id)">标记已售出</button></BottomAction>
+      <BottomAction v-if="store.me?.id === item.author_user_id && item.status !== 'SOLD'">
+        <button v-if="!markingSold" class="btn btn-danger btn-block" @click="markSold">标记已售出</button>
+        <button v-else class="btn btn-danger btn-block" disabled>正在标记</button>
+      </BottomAction>
     </template>
   </view>
 </template>
