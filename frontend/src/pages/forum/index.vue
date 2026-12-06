@@ -49,7 +49,7 @@ function open(id: string) {
     <AppHeader title="球友论坛" subtitle="发帖、回帖与内容治理" backable action="发帖" @action="compose" />
 
     <view class="segment" role="tablist">
-      <button v-for="item in tabs" :key="item || 'ALL'" :class="['segment-item', { active: forum.category === item }]" @click="load(item)">{{ item || '全部' }}</button>
+      <button v-for="item in tabs" :key="`${item || 'ALL'}-${forum.category}`" :class="['segment-item', { active: forum.category === item }]" @click="load(item)">{{ item || '全部' }}</button>
     </view>
 
     <text class="list-caption">{{ countText }}</text>

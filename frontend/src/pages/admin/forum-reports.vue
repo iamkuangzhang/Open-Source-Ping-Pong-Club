@@ -123,7 +123,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
       <view class="segment report-filters" role="tablist">
         <button
           v-for="item in filters"
-          :key="item.key"
+          :key="`${item.key}-${activeFilter}`"
           :class="['segment-item', { active: activeFilter === item.key }]"
           @click="switchFilter(item.key)"
         >{{ item.label }} {{ store.forumReportCounts[item.key] }}</button>

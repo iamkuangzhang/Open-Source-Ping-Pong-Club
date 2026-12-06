@@ -149,7 +149,7 @@ async function retry() {
       <view class="segment entry-filters" role="tablist">
         <button
           v-for="item in filters"
-          :key="item.key"
+          :key="`${item.key}-${filter}`"
           :class="['segment-item', { active: filter === item.key }]"
           @click="filter = item.key"
         >{{ item.label }} {{ countOf(item.key) }}</button>

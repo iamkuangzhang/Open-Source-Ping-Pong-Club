@@ -54,8 +54,8 @@ async function publish() {
       <view class="field"><text class="field-label">公告标题</text><input v-model="announcement.title" class="input" /></view>
       <view class="field"><text class="field-label">正文</text><textarea v-model="announcement.content" class="textarea" /></view>
       <view class="segment">
-        <button :class="['segment-item', { active: announcement.visibility === 'PUBLIC' }]" @click="announcement.visibility = 'PUBLIC'">公开</button>
-        <button :class="['segment-item', { active: announcement.visibility === 'MEMBERS_ONLY' }]" @click="announcement.visibility = 'MEMBERS_ONLY'">仅成员</button>
+        <button :key="`public-${announcement.visibility}`" :class="['segment-item', { active: announcement.visibility === 'PUBLIC' }]" @click="announcement.visibility = 'PUBLIC'">公开</button>
+        <button :key="`members-${announcement.visibility}`" :class="['segment-item', { active: announcement.visibility === 'MEMBERS_ONLY' }]" @click="announcement.visibility = 'MEMBERS_ONLY'">仅成员</button>
       </view>
       <button class="btn btn-primary btn-block publish" @click="publish">发布公告</button>
     </view>

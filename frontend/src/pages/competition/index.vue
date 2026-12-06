@@ -48,7 +48,7 @@ async function leave(id: string) {
   <view class="app-shell competition-home">
     <AppHeader branded title="比赛" subtitle="赛事、赛程与积分" action-icon="notification" action-label="通知中心" @action="go(store.signedIn ? '/pages/community/notifications' : '/pages/auth/login')" />
 
-    <view class="segment" role="tablist"><button v-for="item in filters" :key="item[0]" :class="['segment-item', { active: filter === item[0] }]" @click="filter = item[0]">{{ item[1] }}</button></view>
+    <view class="segment" role="tablist"><button v-for="item in filters" :key="`${item[0]}-${filter}`" :class="['segment-item', { active: filter === item[0] }]" @click="filter = item[0]">{{ item[1] }}</button></view>
 
     <view v-if="store.signedIn && store.ratingSummaryStatus !== 'empty'" class="section rating-section">
       <LoadingState v-if="store.ratingSummaryStatus === 'loading'" text="正在加载我的积分" />

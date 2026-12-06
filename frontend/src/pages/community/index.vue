@@ -37,6 +37,17 @@ function retryCurrent() {
   if (tab.value === 'FORUM') return store.loadForumPosts()
   return store.loadMarketPosts()
 }
+
+function createContent() {
+  if (!store.signedIn) return go('/pages/auth/login')
+  if (tab.value === 'FORUM') return go('/pages/forum/create')
+  if (tab.value === 'MARKET') return go('/pages/community/market-create')
+  // 公告仅管理员可发布，普通用户可从社区直接选择发布帖子或二手信息。
+  uni.showActionSheet({
+    itemList: ['发布论坛帖子', '发布二手信息'],
+    success: ({ tapIndex }) => go(tapIndex === 0 ? '/pages/forum/create' : '/pages/community/market-create')
+  })
+}
 </script>
 
 <template>
@@ -44,9 +55,9 @@ function retryCurrent() {
     <AppHeader title="社区" subtitle="公告、论坛与校园二手" action-icon="notification" action-label="通知中心" @action="go(store.signedIn ? '/pages/community/notifications' : '/pages/auth/login')" />
     <view v-if="tab === 'FORUM'" class="forum-entry" @click="go('/pages/forum/index')"><view class="forum-entry-copy"><text class="forum-entry-title">进入完整论坛</text><text class="forum-entry-desc">按分类浏览或发布新帖</text></view><AppIcon name="chevron-right" size="sm" /></view>
     <view class="segment community-tabs" role="tablist">
-      <button :class="['segment-item', { active: tab === 'ANNOUNCEMENT' }]" @click="selectTab('ANNOUNCEMENT')">公告</button>
-      <button :class="['segment-item', { active: tab === 'FORUM' }]" @click="selectTab('FORUM')">论坛</button>
-      <button :class="['segment-item', { active: tab === 'MARKET' }]" @click="selectTab('MARKET')">二手</button>
+      <button :key="`announcement-${tab}`" :class="['segment-item', { active: tab === 'ANNOUNCEMENT' }]" @click="selectTab('ANNOUNCEMENT')">公告</button>
+      <button :key="`forum-${tab}`" :class="['segment-item', { active: tab === 'FORUM' }]" @click="selectTab('FORUM')">论坛</button>
+      <button :key="`market-${tab}`" :class="['segment-item', { active: tab === 'MARKET' }]" @click="selectTab('MARKET')">二手</button>
     </view>
 
     <view class="section community-section">
@@ -88,6 +99,7 @@ function retryCurrent() {
         </view>
       </template>
     </view>
+    <button class="fab" aria-label="发布内容" @click="createContent"><AppIcon name="add" /></button>
     <AppTabBar active="community" />
   </view>
 </template>

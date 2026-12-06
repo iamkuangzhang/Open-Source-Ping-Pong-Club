@@ -45,7 +45,7 @@ async function join(id: string) {
   <view class="app-shell play-home">
     <AppHeader title="约球" subtitle="找人打一场球" />
     <view class="segment" role="tablist">
-      <button v-for="item in filters" :key="item[0]" type="button" :aria-selected="filter === item[0]" :class="['segment-item', { active: filter === item[0] }]" @tap="selectFilter(item[0])" @click="selectFilter(item[0])">{{ item[1] }}</button>
+      <button v-for="item in filters" :key="`${item[0]}-${filter}`" type="button" :aria-selected="filter === item[0]" :class="['segment-item', { active: filter === item[0] }]" @tap="selectFilter(item[0])" @click="selectFilter(item[0])">{{ item[1] }}</button>
     </view>
 
     <view class="section play-section">

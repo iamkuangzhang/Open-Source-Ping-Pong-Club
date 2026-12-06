@@ -76,7 +76,7 @@ async function submit() {
       <view class="field">
         <text class="field-label">所属板块</text>
         <view class="segment category-segment" role="tablist">
-          <button v-for="item in FORUM_CATEGORIES" :key="item" :class="['segment-item', { active: form.category === item }]" @click="form.category = item">{{ item }}</button>
+          <button v-for="item in FORUM_CATEGORIES" :key="`${item}-${form.category}`" :class="['segment-item', { active: form.category === item }]" @click="form.category = item">{{ item }}</button>
         </view>
         <text class="form-hint">板块提交后按名称精确归类，请选择最贴近内容的一项。</text>
       </view>
