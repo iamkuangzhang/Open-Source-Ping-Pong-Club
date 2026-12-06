@@ -1,0 +1,6 @@
+CREATE TABLE user_avatar_files (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  content_type VARCHAR(40) NOT NULL,
+  bytes BYTEA NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

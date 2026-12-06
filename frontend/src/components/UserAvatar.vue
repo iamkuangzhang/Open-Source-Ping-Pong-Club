@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { apiConfig } from '../services/api'
 
 const props = withDefaults(defineProps<{ name?: string; src?: string; size?: 'sm' | 'md' | 'lg'; placeholder?: boolean }>(), { name: '球友', size: 'md', placeholder: false })
 const imageFailed = ref(false)
-const resolvedSrc = computed(() => props.src?.trim() && !imageFailed.value ? props.src.trim() : '/static/avatar/default-avatar-256.png')
+
+function imageSource(value: string) {
+  if (!value.startsWith('/api/') || !/^https?:\/\//.test(apiConfig.baseUrl)) return value
+  return apiConfig.baseUrl.replace(/\/api\/v1\/?$/, '') + value
+}
+
+const resolvedSrc = computed(() => props.src?.trim() && !imageFailed.value ? imageSource(props.src.trim()) : '/static/avatar/default-avatar-256.png')
 const isDefault = computed(() => !props.src?.trim() || imageFailed.value)
 
 watch(() => props.src, () => { imageFailed.value = false })

@@ -91,9 +91,42 @@ function request<T>(method: UniApp.RequestOptions['method'], path: string, body?
   })
 }
 
+function upload<T>(path: string, filePath: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: `${apiConfig.baseUrl}${path}`,
+      filePath,
+      name: 'file',
+      header: apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {},
+      success: response => {
+        let payload: ApiResponse<T> | undefined
+        try {
+          payload = JSON.parse(response.data) as ApiResponse<T>
+        } catch {
+          payload = undefined
+        }
+        if (response.statusCode >= 200 && response.statusCode < 300 && payload?.success) {
+          resolve(payload.data)
+          return
+        }
+        const error = new Error(payload?.message || `HTTP ${response.statusCode}`) as ApiError
+        error.code = payload?.code
+        error.statusCode = response.statusCode
+        reject(error)
+      },
+      fail: failure => {
+        const error = new Error(failure.errMsg || '图片上传失败') as ApiError
+        error.code = 'NETWORK_ERROR'
+        reject(error)
+      }
+    })
+  })
+}
+
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
-  delete: <T>(path: string) => request<T>('DELETE', path)
+  delete: <T>(path: string) => request<T>('DELETE', path),
+  upload
 }

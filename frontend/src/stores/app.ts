@@ -204,6 +204,8 @@ function messageOf(error: unknown) {
     PLAY_ALREADY_JOINED: '你已经加入该约球',
     PLAY_POST_FULL: '当前约球名额已满，请看看其他约球',
     PLAY_POST_RATING_RANGE_INVALID: '最低积分不能高于最高积分，请检查水平范围',
+    AVATAR_TYPE_NOT_SUPPORTED: '头像仅支持 JPG、PNG 或 WebP 图片',
+    AVATAR_TOO_LARGE: '头像文件不能超过 2MB',
     NETWORK_ERROR: '网络连接失败，请检查网络后重试'
   }
   if (apiError.code && businessMessages[apiError.code]) return businessMessages[apiError.code]
@@ -540,6 +542,16 @@ export const useAppStore = defineStore('app', {
       this.logoutLocal()
       if (refreshToken) await api.post('/auth/logout', { refreshToken }).catch(() => undefined)
       this.success = '已退出登录'
+    },
+    async uploadAvatar(filePath: string) {
+      this.error = ''
+      try {
+        const result = await api.upload<{ avatarUrl: string }>('/users/me/avatar', filePath)
+        return result.avatarUrl
+      } catch (error) {
+        this.error = messageOf(error)
+        throw error
+      }
     },
     async updateProfile(payload: { nickname: string; realName?: string; avatarUrl?: string; college?: string; major?: string; grade?: string; bio?: string }) {
       await this.run(async () => {
