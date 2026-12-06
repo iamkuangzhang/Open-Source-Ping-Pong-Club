@@ -6,7 +6,13 @@ export function go(path: string, params?: Record<string, string | number | undef
 }
 
 export function switchRoot(path: string) {
+  // H5 下 reLaunch 只更新地址栏而不重新渲染目标页面，需完整加载目标路由
+  // #ifdef H5
+  window.location.href = path
+  // #endif
+  // #ifndef H5
   uni.reLaunch({ url: path })
+  // #endif
 }
 
 export function back() {
