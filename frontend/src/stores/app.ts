@@ -198,7 +198,10 @@ function messageOf(error: unknown) {
     COMPETITION_FULL: '已通过人数已达赛事人数上限，无法再通过新的报名',
     COMPETITION_REGISTRATION_CLOSED: '当前不在报名时间内，报名入口已关闭',
     ENTRY_NOT_FOUND: '未找到你的报名记录，可能已被赛事方移除',
-    COMPETITION_INSUFFICIENT_PARTICIPANTS: '已通过审核的选手不足两人，暂时无法关闭报名'
+    COMPETITION_INSUFFICIENT_PARTICIPANTS: '已通过审核的选手不足两人，暂时无法关闭报名',
+    PLAY_ALREADY_JOINED: '你已经加入该约球',
+    PLAY_POST_FULL: '当前约球名额已满，请看看其他约球',
+    NETWORK_ERROR: '网络连接失败，请检查网络后重试'
   }
   if (apiError.code && businessMessages[apiError.code]) return businessMessages[apiError.code]
   if (apiError.statusCode === 401) return '登录状态已过期，请重新登录'

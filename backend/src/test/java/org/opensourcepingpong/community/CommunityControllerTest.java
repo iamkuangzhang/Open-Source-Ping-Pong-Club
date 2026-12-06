@@ -39,21 +39,21 @@ class CommunityControllerTest {
 
   @Test
   void anonymousAnnouncementListOnlyAsksForPublicVisibility() {
-    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(false))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), nullable(Object.class), eq("ANNOUNCEMENT"), eq(false))).thenReturn(List.of());
 
     controller.announcements(null);
 
-    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(false));
+    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), nullable(Object.class), eq("ANNOUNCEMENT"), eq(false));
   }
 
   @Test
   void activeMemberAnnouncementListCanSeeMembersOnly() {
     when(jdbc.queryForList(startsWith("select id from memberships"), eq(user))).thenReturn(List.of(Map.of("id", UUID.randomUUID())));
-    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(true))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), eq(user), eq("ANNOUNCEMENT"), eq(true))).thenReturn(List.of());
 
     controller.announcements(principal);
 
-    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(true));
+    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), eq(user), eq("ANNOUNCEMENT"), eq(true));
   }
 
   @Test
@@ -148,12 +148,28 @@ class CommunityControllerTest {
   @Test
   void communityPostDetailAppliesSameLifecycleFilterAsList() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(contains("p.status<>'DELETED'"), eq(post))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("p.status<>'DELETED'"), nullable(Object.class), eq(post))).thenReturn(List.of());
 
     var error = assertThrows(BusinessException.class, () -> controller.detail(null, post));
 
     assertEquals("COMMUNITY_POST_NOT_FOUND", error.code());
-    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post));
+    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), nullable(Object.class), eq(post));
+  }
+
+  @Test
+  void playPostDetailIncludesCurrentUsersJoinedState() {
+    UUID post = UUID.randomUUID();
+    var row = new HashMap<String, Object>();
+    row.put("id", post);
+    row.put("visibility", "PUBLIC");
+    row.put("participant_count", 3L);
+    row.put("joined", 1L);
+    when(jdbc.queryForList(contains("as joined"), eq(user), eq(post))).thenReturn(List.of(row));
+
+    var response = controller.detail(principal, post);
+
+    assertEquals(1L, ((Map<?, ?>) response.data()).get("joined"));
+    verify(jdbc).queryForList(contains("mp.user_id=?"), eq(user), eq(post));
   }
 
   private static CommunityController.Create create(Integer maxParticipants) {

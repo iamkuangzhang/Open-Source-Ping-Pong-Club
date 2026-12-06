@@ -20,34 +20,58 @@ export const apiConfig = {
   onUnauthorized: undefined as undefined | (() => void)
 }
 
+type TokenPair = { accessToken: string; refreshToken: string; expiresIn: number }
+
+let refreshPromise: Promise<TokenPair> | null = null
+
+/** 同一时刻只允许一个刷新请求，避免并发请求轮换作废彼此的 refresh token。 */
+function refreshTokens(): Promise<TokenPair> {
+  if (!refreshPromise) {
+    refreshPromise = request<TokenPair>(
+      'POST',
+      '/auth/refresh',
+      { refreshToken: apiConfig.refreshToken },
+      false
+    ).then(tokens => {
+      apiConfig.accessToken = tokens.accessToken
+      apiConfig.refreshToken = tokens.refreshToken
+      apiConfig.onTokenChange?.(tokens.accessToken, tokens.refreshToken)
+      return tokens
+    }).finally(() => {
+      refreshPromise = null
+    })
+  }
+  return refreshPromise
+}
+
 function request<T>(method: UniApp.RequestOptions['method'], path: string, body?: unknown, retry = true): Promise<T> {
   return new Promise((resolve, reject) => {
+    const requestToken = apiConfig.accessToken
     uni.request({
       url: `${apiConfig.baseUrl}${path}`,
       method,
       data: body as Record<string, unknown>,
       header: {
         'Content-Type': 'application/json',
-        ...(apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {})
+        ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {})
       },
       success: async (response) => {
         const payload = response.data as ApiResponse<T>
-        if (response.statusCode === 401 && retry && apiConfig.refreshToken) {
-          try {
-            const refreshed = await request<{ accessToken: string; refreshToken: string; expiresIn: number }>(
-              'POST',
-              '/auth/refresh',
-              { refreshToken: apiConfig.refreshToken },
-              false
-            )
-            apiConfig.accessToken = refreshed.accessToken
-            apiConfig.refreshToken = refreshed.refreshToken
-            apiConfig.onTokenChange?.(refreshed.accessToken, refreshed.refreshToken)
-            resolve(await request<T>(method, path, body, false))
-            return
-          } catch {
-            apiConfig.onUnauthorized?.()
+        if (response.statusCode === 401 && retry && requestToken && apiConfig.refreshToken) {
+          // 其他请求已经完成刷新时，直接使用新令牌重试，不再消费 refresh token。
+          if (requestToken === apiConfig.accessToken) {
+            try {
+              await refreshTokens()
+            } catch (refreshError) {
+              const error = refreshError as ApiError
+              // 仅服务端明确拒绝刷新令牌时退出；网络故障不应清空登录状态。
+              if (error.statusCode === 401 || error.statusCode === 403) apiConfig.onUnauthorized?.()
+              reject(refreshError)
+              return
+            }
           }
+          resolve(request<T>(method, path, body, false))
+          return
         }
         if (response.statusCode && response.statusCode >= 200 && response.statusCode < 300 && payload?.success) {
           resolve(payload.data)

@@ -49,11 +49,12 @@ public class CommunityController {
   ApiResponse<?> detail(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID id) {
     var rows = jdbc.queryForList("""
         select p.*,
-          (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count
+          (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count,
+          (select count(*) from meetup_participants mp where mp.post_id=p.id and mp.user_id=?) as joined
         from community_posts p
         where p.id=? and p.status<>'DELETED'
           and (p.expires_at is null or p.expires_at>current_timestamp)
-        """, id);
+        """, principal == null ? null : principal.userId(), id);
     if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "COMMUNITY_POST_NOT_FOUND", "post not found");
     var post = rows.getFirst();
     if (!visible(post, principal)) throw new BusinessException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "post is members only");
@@ -181,12 +182,13 @@ public class CommunityController {
     return ApiResponse.ok(jdbc.queryForList("""
         select p.id,p.post_type,p.title,p.content,p.author_user_id,p.status,p.visibility,p.expires_at,p.max_participants,
                p.event_time,p.location,p.contact,p.price,p.created_at,
-               (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count
+               (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count,
+               (select count(*) from meetup_participants mp where mp.post_id=p.id and mp.user_id=?) as joined
         from community_posts p
         where p.post_type=? and %s and (p.expires_at is null or p.expires_at>current_timestamp)
           and (p.visibility='PUBLIC' or ?)
         order by p.created_at desc
-        """.formatted(statusFilter), type, canSeeMembersOnly));
+        """.formatted(statusFilter), principal == null ? null : principal.userId(), type, canSeeMembersOnly));
   }
 
   private ApiResponse<Map<String, UUID>> create(UUID user, String type, String status, Create r) {
