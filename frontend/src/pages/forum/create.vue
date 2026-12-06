@@ -95,7 +95,8 @@ async function submit() {
       <view v-if="forum.error" class="notice notice-error">{{ forum.error }}</view>
 
       <BottomAction>
-        <button :key="`publish-${canSubmit}-${forum.submitting}`" class="btn btn-primary btn-block" :disabled="!canSubmit" @click="submit">{{ forum.submitting ? '正在提交' : isEdit ? '保存修改' : '发布帖子' }}</button>
+        <button v-if="canSubmit" class="btn btn-primary btn-block" @click="submit">{{ isEdit ? '保存修改' : '发布帖子' }}</button>
+        <button v-else class="btn btn-primary btn-block" disabled>{{ forum.submitting ? '正在提交' : isEdit ? '保存修改' : '发布帖子' }}</button>
       </BottomAction>
     </template>
   </view>

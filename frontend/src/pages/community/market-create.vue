@@ -111,7 +111,8 @@ async function submit() {
     <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
 
     <BottomAction>
-      <button :key="`market-submit-${store.loading}-${uploading}`" class="btn btn-primary btn-block" :disabled="store.loading || uploading" @click="submit">发布信息</button>
+      <button v-if="!store.loading && !uploading" class="btn btn-primary btn-block" @click="submit">发布信息</button>
+      <button v-else class="btn btn-primary btn-block" disabled>{{ uploading ? '图片上传中' : '发布中' }}</button>
     </BottomAction>
   </view>
 </template>

@@ -15,6 +15,8 @@ const draft = ref('')
 
 const commentPlaceholder = computed(() => store.signedIn ? '友善交流，说说你的看法' : '登录后可以发表评论')
 const hasMoreComments = computed(() => store.forumCommentsPage < store.forumCommentsPages)
+const canPublishComment = computed(() => store.signedIn && Boolean(draft.value.trim()) && !store.forumCommentSubmitting)
+const commentButtonText = computed(() => store.forumCommentSubmitting ? '发布中' : store.signedIn ? '发布' : '登录')
 const reportLabel = computed(() => {
   const status = store.forumReport?.status
   if (status === 'PENDING') return '待处理'
@@ -206,12 +208,8 @@ async function report() {
         :disabled="!store.signedIn"
         auto-height
       />
-      <button
-        :key="`comment-${store.signedIn}-${Boolean(draft.trim())}-${store.forumCommentSubmitting}`"
-        class="btn btn-primary btn-small"
-        :disabled="store.forumCommentSubmitting || !store.signedIn || !draft.trim()"
-        @click="submit"
-      >{{ store.forumCommentSubmitting ? '发布中' : store.signedIn ? '发布' : '登录' }}</button>
+      <button v-if="canPublishComment" class="btn btn-primary btn-small" @click="submit">{{ commentButtonText }}</button>
+      <button v-else class="btn btn-primary btn-small" disabled>{{ commentButtonText }}</button>
     </view>
   </view>
 </template>
