@@ -6,13 +6,11 @@ export function go(path: string, params?: Record<string, string | number | undef
 }
 
 export function switchRoot(path: string) {
-  // H5 下 reLaunch 只更新地址栏而不重新渲染目标页面，需完整加载目标路由
-  // #ifdef H5
-  window.location.href = path
-  // #endif
-  // #ifndef H5
-  uni.reLaunch({ url: path })
-  // #endif
+  // 与页面内入口统一使用 navigateTo，避免 H5 下 reLaunch 只改地址栏不切换页面组件
+  uni.navigateTo({
+    url: path,
+    fail: () => uni.reLaunch({ url: path })
+  })
 }
 
 export function back() {
