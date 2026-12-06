@@ -810,7 +810,7 @@ export const useAppStore = defineStore('app', {
         this.error = messageOf(error)
         throw error
       }
-      await this.loadPlayPosts(true).catch(() => undefined)
+      void this.loadPlayPosts(true).catch(() => undefined)
     },
     async leavePlayPost(id: string) {
       const previous = this.playPosts
@@ -829,7 +829,7 @@ export const useAppStore = defineStore('app', {
         this.error = messageOf(error)
         throw error
       }
-      await this.loadPlayPosts(true).catch(() => undefined)
+      void this.loadPlayPosts(true).catch(() => undefined)
     },
     async createMarketPost(payload?: Record<string, unknown>) {
       await this.run(async () => {
