@@ -157,6 +157,17 @@
 | 后端健康检查 | 200 UP |
 | H5 页面 | 200 |
 
+## GitHub 问题追踪
+
+| Issue | 标题 | 状态 |
+| --- | --- | --- |
+| [#47](https://github.com/iamkuangzhang/Open-Source-Ping-Pong-Club/issues/47) | 约球加入退出状态在列表与详情间不同步，需刷新浏览器 | 已关闭 |
+| [#48](https://github.com/iamkuangzhang/Open-Source-Ping-Pong-Club/issues/48) | H5 导航、选项卡与发布按钮存在可见状态不同步 | 已关闭 |
+| [#49](https://github.com/iamkuangzhang/Open-Source-Ping-Pong-Club/issues/49) | 头像与二手商品图片缺少页面内直接上传能力 | 已关闭 |
+| [#50](https://github.com/iamkuangzhang/Open-Source-Ping-Pong-Club/issues/50) | 本地四服务缺少统一启动入口，Redis fork 失败导致登录 500 | 已关闭 |
+| [#51](https://github.com/iamkuangzhang/Open-Source-Ping-Pong-Club/issues/51) | 入会申请缺少可用演示管理员，审批链路无法端到端演练 | 已关闭 |
+| [#52](https://github.com/iamkuangzhang/Open-Source-Ping-Pong-Club/issues/52) | 2026-12-06 演示反馈修复与验证总览 | 保持打开 |
+
 ## 分支说明
 
 - 代码与记录保留在 `demo` 分支。
