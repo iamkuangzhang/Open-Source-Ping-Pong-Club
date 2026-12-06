@@ -7,7 +7,7 @@ import StatusBadge from '../../components/StatusBadge.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import { api, type ApiError } from '../../services/api'
 import { useAppStore, type Post } from '../../stores/app'
-import { formatDate, go } from '../../utils/ui'
+import { formatDate, go, playDescription, playLevel } from '../../utils/ui'
 
 const store = useAppStore()
 const item = ref<Post | null>(null)
@@ -20,6 +20,14 @@ function applyPost(post: Post) {
   item.value = post
   // PostgreSQL count 可能返回数字或字符串，统一转换为布尔值。
   joined.value = Boolean(Number(post.joined) > 0)
+  // 同步列表缓存，返回列表时无需等待额外请求即可显示最新人数和加入状态。
+  const cached = store.playPosts.find(entry => entry.id === post.id)
+  if (cached) {
+    cached.participant_count = post.participant_count
+    cached.joined = post.joined
+    cached.min_rating = post.min_rating
+    cached.max_rating = post.max_rating
+  }
 }
 
 async function loadPost(id: string) {
@@ -78,8 +86,8 @@ async function toggleJoin() {
     <LoadingState v-if="!item" />
     <template v-else>
       <view class="title-line"><text class="page-title">{{ item.title }}</text><StatusBadge v-if="joined || full || closed" :status="joined ? 'ACTIVE' : full ? 'SOLD' : item.status" :label="joined ? '已加入' : full ? '已满' : undefined" /></view>
-      <view class="info-list"><view><text>时间</text><b>{{ formatDate(item.event_time) }}</b></view><view><text>地点</text><b>{{ item.location || '地点待定' }}</b></view><view><text>人数</text><b>{{ item.participant_count || 0 }} / {{ item.max_participants || '—' }} 人</b></view><view><text>联系方式</text><b>{{ item.contact || '加入后联系发起人' }}</b></view></view>
-      <view class="section"><text class="section-title">约球说明</text><text class="body-copy">{{ item.content }}</text></view>
+      <view class="info-list"><view><text>时间</text><b>{{ formatDate(item.event_time) }}</b></view><view><text>地点</text><b>{{ item.location || '地点待定' }}</b></view><view><text>人数</text><b>{{ item.participant_count || 0 }} / {{ item.max_participants || '—' }} 人</b></view><view><text>水平</text><b>{{ playLevel(item) }}</b></view><view><text>联系方式</text><b>{{ item.contact || '加入后联系发起人' }}</b></view></view>
+      <view class="section"><text class="section-title">约球说明</text><text class="body-copy">{{ playDescription(item.content) || '发起人暂未补充说明' }}</text></view>
       <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
       <view v-if="full && !joined" class="notice">当前约球名额已满，可以返回看看其他约球。</view>
       <BottomAction v-if="!closed">

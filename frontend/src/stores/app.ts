@@ -128,8 +128,10 @@ export type Post = {
   location?: string
   contact?: string
   price?: string
+  min_rating?: number
+  max_rating?: number
   author_user_id?: string
-  joined?: boolean
+  joined?: number | boolean
   image_url?: string
 }
 
@@ -201,6 +203,7 @@ function messageOf(error: unknown) {
     COMPETITION_INSUFFICIENT_PARTICIPANTS: '已通过审核的选手不足两人，暂时无法关闭报名',
     PLAY_ALREADY_JOINED: '你已经加入该约球',
     PLAY_POST_FULL: '当前约球名额已满，请看看其他约球',
+    PLAY_POST_RATING_RANGE_INVALID: '最低积分不能高于最高积分，请检查水平范围',
     NETWORK_ERROR: '网络连接失败，请检查网络后重试'
   }
   if (apiError.code && businessMessages[apiError.code]) return businessMessages[apiError.code]
@@ -769,12 +772,22 @@ export const useAppStore = defineStore('app', {
     async joinPlayPost(id: string) {
       await this.run(async () => {
         await api.post(`/play-posts/${id}/participants`)
+        const cached = this.playPosts.find(item => item.id === id)
+        if (cached) {
+          cached.joined = 1
+          cached.participant_count = Number(cached.participant_count || 0) + 1
+        }
         await this.loadPlayPosts().catch(() => undefined)
       }, '已加入约球')
     },
     async leavePlayPost(id: string) {
       await this.run(async () => {
         await api.delete(`/play-posts/${id}/participants/me`)
+        const cached = this.playPosts.find(item => item.id === id)
+        if (cached) {
+          cached.joined = 0
+          cached.participant_count = Math.max(0, Number(cached.participant_count || 0) - 1)
+        }
         await this.loadPlayPosts().catch(() => undefined)
       }, '已退出约球')
     },

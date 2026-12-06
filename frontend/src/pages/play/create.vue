@@ -27,18 +27,22 @@ async function submit() {
   if (!form.title.trim()) return uni.showToast({ title: '请填写标题', icon: 'none' })
   if (!form.location.trim()) return uni.showToast({ title: '请填写地点', icon: 'none' })
   if (!form.contact.trim()) return uni.showToast({ title: '请填写联系方式', icon: 'none' })
-  const range = form.minRating || form.maxRating
-    ? `\n水平：${form.minRating || '不限'}–${form.maxRating || '不限'}`
-    : ''
+  const minRating = form.minRating === '' ? undefined : Number(form.minRating)
+  const maxRating = form.maxRating === '' ? undefined : Number(form.maxRating)
+  if (minRating !== undefined && maxRating !== undefined && minRating > maxRating) {
+    return uni.showToast({ title: '最低积分不能高于最高积分', icon: 'none' })
+  }
   try {
     await store.createPlayPost({
       title: form.title.trim(),
-      content: `${form.content || '轻松练球，欢迎参加。'}${range}`,
+      content: form.content.trim() || '轻松练球，欢迎参加。',
       visibility: 'PUBLIC',
       maxParticipants: Number(form.count),
       location: form.location.trim(),
       contact: form.contact.trim(),
-      eventTime: new Date(`${form.date}T${form.time}:00+08:00`).toISOString()
+      eventTime: new Date(`${form.date}T${form.time}:00+08:00`).toISOString(),
+      minRating,
+      maxRating
     })
     back()
   } catch {

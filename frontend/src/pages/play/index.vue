@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { useAppStore, type Post } from '../../stores/app'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
@@ -9,16 +10,31 @@ import SectionHeader from '../../components/SectionHeader.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
-import { formatDate, go } from '../../utils/ui'
+import { formatDate, go, playLevel } from '../../utils/ui'
 
 const store = useAppStore()
 const filter = ref<'ALL' | 'OPEN' | 'FULL'>('ALL')
 const filters = [['ALL', '全部'], ['OPEN', '可加入'], ['FULL', '已满']] as const
 const isFull = (item: Post) => Boolean(item.max_participants && Number(item.participant_count || 0) >= item.max_participants)
 const isClosed = (item: Post) => ['CANCELLED', 'ENDED', 'CLOSED'].includes(item.status || '')
+const isJoined = (item: Post) => Boolean(Number(item.joined) > 0)
 const visible = computed(() => store.playPosts.filter((item) => filter.value === 'ALL' || (filter.value === 'FULL' ? isFull(item) : !isFull(item) && !isClosed(item))))
+const filterHint = computed(() => filter.value === 'FULL'
+  ? `${visible.value.length} 场已满`
+  : filter.value === 'OPEN' ? `${visible.value.length} 场可加入` : `${visible.value.length} 场约球`)
 
-onMounted(() => store.bootstrap())
+let initialized = false
+onMounted(async () => {
+  await store.bootstrap()
+  initialized = true
+})
+onShow(() => {
+  // 从详情页返回时以服务端状态刷新人数与加入状态，避免列表停留在旧数据。
+  if (initialized) store.loadPlayPosts().catch(() => undefined)
+})
+function selectFilter(value: 'ALL' | 'OPEN' | 'FULL') {
+  filter.value = value
+}
 async function join(id: string) {
   if (!store.signedIn) return go('/pages/auth/login')
   try { await store.joinPlayPost(id) } catch { /* Store renders feedback. */ }
@@ -28,22 +44,25 @@ async function join(id: string) {
 <template>
   <view class="app-shell play-home">
     <AppHeader title="约球" subtitle="找人打一场球" />
-    <view class="segment" role="tablist"><button v-for="item in filters" :key="item[0]" :class="['segment-item', { active: filter === item[0] }]" @click="filter = item[0]">{{ item[1] }}</button></view>
+    <view class="segment" role="tablist">
+      <button v-for="item in filters" :key="item[0]" type="button" :aria-selected="filter === item[0]" :class="['segment-item', { active: filter === item[0] }]" @tap="selectFilter(item[0])" @click="selectFilter(item[0])">{{ item[1] }}</button>
+    </view>
 
     <view class="section play-section">
-      <SectionHeader title="近期约球" subtitle="按时间查看可参加的活动" />
+      <SectionHeader title="近期约球" :subtitle="filterHint" />
       <view class="section-content play-list">
         <LoadingState v-if="store.playPostsStatus === 'loading'" variant="list" text="正在加载约球" :rows="3" />
         <ErrorState v-else-if="store.playPostsStatus === 'error'" title="暂时无法加载约球" description="请稍后重试，创建入口仍可使用" @retry="store.loadPlayPosts()" />
-        <EmptyState v-else-if="!visible.length" title="暂无约球" description="点击右下角发起一场练球" />
+        <EmptyState v-else-if="!visible.length" :title="filter === 'FULL' ? '暂无已满约球' : filter === 'OPEN' ? '暂无可加入约球' : '暂无约球'" :description="filter === 'ALL' ? '点击右下角发起一场练球' : '切换上方筛选查看其他约球'" />
         <template v-else>
           <view v-for="item in visible" :key="item.id" class="play-card" @click="go('/pages/play/detail', { id: item.id })">
-            <view class="play-head"><text class="play-title">{{ item.title }}</text><StatusBadge v-if="item.joined || isFull(item) || isClosed(item)" :status="item.joined ? 'ACTIVE' : isFull(item) ? 'SOLD' : item.status" :label="item.joined ? '已加入' : isFull(item) ? '已满' : undefined" /></view>
+            <view class="play-head"><text class="play-title">{{ item.title }}</text><StatusBadge v-if="isJoined(item) || isFull(item) || isClosed(item)" :status="isJoined(item) ? 'ACTIVE' : isFull(item) ? 'SOLD' : item.status" :label="isJoined(item) ? '已加入' : isFull(item) ? '已满' : undefined" /></view>
             <view class="play-meta"><AppIcon name="calendar" size="sm" muted /><text>{{ formatDate(item.event_time) }}</text></view>
             <view class="play-meta"><AppIcon name="location" size="sm" muted /><text>{{ item.location || '地点待定' }}</text></view>
             <view class="play-bottom">
-              <view class="play-info"><text class="level">不限水平</text><view class="count"><AppIcon name="people" size="sm" muted /><text>{{ item.participant_count || 0 }} / {{ item.max_participants || '—' }} 人</text></view></view>
-              <button v-if="!isFull(item) && !isClosed(item)" class="btn btn-primary btn-small" @click.stop="join(item.id)">加入</button>
+              <view class="play-info"><text class="level">{{ playLevel(item) }}</text><view class="count"><AppIcon name="people" size="sm" muted /><text>{{ item.participant_count || 0 }} / {{ item.max_participants || '—' }} 人</text></view></view>
+              <button v-if="isJoined(item)" class="btn btn-secondary btn-small" disabled>已加入</button>
+              <button v-else-if="!isFull(item) && !isClosed(item)" class="btn btn-primary btn-small" @click.stop="join(item.id)">加入</button>
               <view v-else class="detail-link"><text>查看详情</text><AppIcon name="chevron-right" size="sm" /></view>
             </view>
           </view>

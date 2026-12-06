@@ -37,6 +37,30 @@ export function competitionStatus(value?: string) {
   return ({ DRAFT: '草稿', REGISTRATION: '报名中', ARRANGING: '编排中', READY: '待开赛', RUNNING: '进行中', PLAYING: '比赛中', RESULT_CONFIRMING: '结果确认', FINISHED: '已结束', COMPLETED: '已完成', CANCELLED: '已取消', ACTIVE: '有效', APPROVED: '已通过', REJECTED: '已拒绝', PENDING: '待处理', PUBLISHED: '已发布', ON_SALE: '在售', SOLD: '已售' } as Record<string, string>)[value || ''] || value || '未知'
 }
 
+export function playLevel(item: { min_rating?: number | null; max_rating?: number | null; content?: string }) {
+  let min = item.min_rating === null || item.min_rating === undefined ? undefined : Number(item.min_rating)
+  let max = item.max_rating === null || item.max_rating === undefined ? undefined : Number(item.max_rating)
+  if (min === undefined && max === undefined && item.content) {
+    // 兼容历史约球：水平范围曾写入说明文本。
+    const matched = item.content.match(/水平[：:]\s*(\d+|不限)\s*[–—~-]\s*(\d+|不限)/)
+    if (matched) {
+      min = matched[1] === '不限' ? undefined : Number(matched[1])
+      max = matched[2] === '不限' ? undefined : Number(matched[2])
+    }
+  }
+  const hasMin = Number.isFinite(min)
+  const hasMax = Number.isFinite(max)
+  if (hasMin && hasMax) return Number(min) === Number(max) ? `水平 ${min}` : `水平 ${min}–${max}`
+  if (hasMin) return `水平 ≥ ${min}`
+  if (hasMax) return `水平 ≤ ${max}`
+  return '不限水平'
+}
+
+export function playDescription(content?: string) {
+  // 历史约球将水平范围写在说明末尾，单独展示后从正文中移除，避免重复。
+  return (content || '').replace(/\n?水平[：:]\s*(?:\d+|不限)\s*[–—~-]\s*(?:\d+|不限)\s*$/g, '').trim()
+}
+
 export function userName(item?: Record<string, unknown> | null) {
   return String(item?.nickname || item?.real_name || item?.realName || '球友')
 }

@@ -92,21 +92,23 @@ public class CommunityController {
     if (r.maxParticipants() == null || r.maxParticipants() < 1) {
       throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "maxParticipants is required");
     }
+    requireValidRatingRange(r.minRating(), r.maxRating());
     return create(p.userId(), "MEETUP", "PUBLISHED", r);
   }
 
   @PutMapping({"/play-posts/{id}", "/meetups/{id}"})
   ApiResponse<Void> updatePlayPost(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id, @Valid @RequestBody Create r) {
     requireOwner(id, p.userId(), "MEETUP", "PLAY_POST_NOT_FOUND", "PLAY_POST_NOT_OWNER");
+    requireValidRatingRange(r.minRating(), r.maxRating());
     Integer joined = jdbc.queryForObject("select count(*) from meetup_participants where post_id=?", Integer.class, id);
     if (r.maxParticipants() != null && joined != null && r.maxParticipants() < joined) {
       throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PLAY_POST_CAPACITY_BELOW_PARTICIPANTS", "max participants cannot be lower than joined participants");
     }
     int changed = jdbc.update("""
         update community_posts
-        set title=?,content=?,visibility=?,expires_at=?,max_participants=?,event_time=?,location=?,contact=?,updated_at=current_timestamp
+        set title=?,content=?,visibility=?,expires_at=?,max_participants=?,event_time=?,location=?,contact=?,min_rating=?,max_rating=?,updated_at=current_timestamp
         where id=? and post_type='MEETUP' and status='PUBLISHED'
-        """, r.title(), r.content(), visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), id);
+        """, r.title(), r.content(), visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), r.minRating(), r.maxRating(), id);
     if (changed != 1) throw new BusinessException(HttpStatus.CONFLICT, "PLAY_POST_NOT_OPEN", "play post is not open");
     return ApiResponse.ok(null);
   }
@@ -181,7 +183,7 @@ public class CommunityController {
     String statusFilter = includeSold ? "status in ('ON_SALE','SOLD','PUBLISHED')" : "status='PUBLISHED'";
     return ApiResponse.ok(jdbc.queryForList("""
         select p.id,p.post_type,p.title,p.content,p.author_user_id,p.status,p.visibility,p.expires_at,p.max_participants,
-               p.event_time,p.location,p.contact,p.price,p.created_at,
+               p.event_time,p.location,p.contact,p.price,p.min_rating,p.max_rating,p.created_at,
                (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count,
                (select count(*) from meetup_participants mp where mp.post_id=p.id and mp.user_id=?) as joined
         from community_posts p
@@ -194,9 +196,9 @@ public class CommunityController {
   private ApiResponse<Map<String, UUID>> create(UUID user, String type, String status, Create r) {
     UUID id = UUID.randomUUID();
     jdbc.update("""
-        insert into community_posts(id,post_type,title,content,author_user_id,status,visibility,expires_at,max_participants,event_time,location,contact,price)
-        values(?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, id, type, r.title(), r.content(), user, status, visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), r.price());
+        insert into community_posts(id,post_type,title,content,author_user_id,status,visibility,expires_at,max_participants,event_time,location,contact,price,min_rating,max_rating)
+        values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, id, type, r.title(), r.content(), user, status, visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), r.price(), r.minRating(), r.maxRating());
     return ApiResponse.ok(Map.of("id", id));
   }
 
@@ -225,6 +227,13 @@ public class CommunityController {
     return new BusinessException(HttpStatus.CONFLICT, "PLAY_POST_NOT_OPEN", "play post is not open");
   }
 
+  private static void requireValidRatingRange(Integer minRating, Integer maxRating) {
+    if ((minRating != null && minRating < 0) || (maxRating != null && maxRating < 0)
+        || (minRating != null && maxRating != null && minRating > maxRating)) {
+      throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PLAY_POST_RATING_RANGE_INVALID", "rating range is invalid");
+    }
+  }
+
   private static String visibility(String value) {
     return "MEMBERS_ONLY".equals(value) ? "MEMBERS_ONLY" : "PUBLIC";
   }
@@ -242,5 +251,7 @@ public class CommunityController {
       Instant eventTime,
       @Size(max = 200) String location,
       @Size(max = 120) String contact,
-      @Size(max = 60) String price) {}
+      @Size(max = 60) String price,
+      @Min(0) Integer minRating,
+      @Min(0) Integer maxRating) {}
 }
