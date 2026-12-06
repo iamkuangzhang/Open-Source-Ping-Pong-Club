@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { switchRoot } from '../utils/ui'
 
-type Tab = 'competition' | 'play' | 'community' | 'profile'
+type Tab = 'home' | 'competition' | 'play' | 'community' | 'profile'
 defineProps<{ active: Tab }>()
 
 const tabs: Array<{ key: Tab; label: string; path: string }> = [
+  { key: 'home', label: '首页', path: '/pages/index/index' },
   { key: 'competition', label: '比赛', path: '/pages/competition/index' },
   { key: 'play', label: '约球', path: '/pages/play/index' },
   { key: 'community', label: '社区', path: '/pages/community/index' },
   { key: 'profile', label: '我的', path: '/pages/profile/index' }
 ]
-const icon = (key: Tab) => `/static/icons/tabs/tab-${key}-96.png`
+const icon = (key: Tab) => key === 'home' ? '/static/icons/home.svg' : `/static/icons/tabs/tab-${key}-96.png`
 </script>
 
 <template>
@@ -27,7 +28,7 @@ const icon = (key: Tab) => `/static/icons/tabs/tab-${key}-96.png`
 <style scoped lang="scss">
 .tabbar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; width: 100%; padding-bottom: env(safe-area-inset-bottom); pointer-events: none; }
 .tabbar-inner { display: flex; box-sizing: border-box; width: 100%; max-width: 30rem; height: 4.75rem; margin: 0 auto; background: rgba(255,255,255,.98); border-top: 1px solid #dfe4e0; box-shadow: 0 -.35rem 1.2rem rgba(24,32,29,.04); pointer-events: auto; }
-.tab { position: relative; display: flex !important; box-sizing: border-box !important; width: 25% !important; min-width: 25% !important; min-height: 4.5rem; flex: 0 0 25% !important; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; margin: 0 !important; padding: 0 !important; color: #707975; background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; font-size: .75rem; font-weight: 600; line-height: 1.2; }
+.tab { position: relative; display: flex !important; box-sizing: border-box !important; width: 20% !important; min-width: 20% !important; min-height: 4.5rem; flex: 0 0 20% !important; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; margin: 0 !important; padding: 0 !important; color: #707975; background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; font-size: .75rem; font-weight: 600; line-height: 1.2; }
 .tab::after { display: none !important; border: 0 !important; }
 .tab.active { color: #173f35; font-weight: 700; }
 .tab-icon-wrap { display: flex; width: 2.25rem; height: 1.75rem; align-items: center; justify-content: center; border-radius: .625rem; }

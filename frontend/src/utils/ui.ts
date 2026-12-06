@@ -12,7 +12,7 @@ export function switchRoot(path: string) {
 export function back() {
   const pages = getCurrentPages()
   if (pages.length > 1) uni.navigateBack()
-  else switchRoot('/pages/competition/index')
+  else switchRoot('/pages/index/index')
 }
 
 export function formatDate(value?: string, includeTime = true) {
