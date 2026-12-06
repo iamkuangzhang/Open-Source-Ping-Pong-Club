@@ -37,7 +37,21 @@ onMounted(async () => {
 onUnmounted(() => uni.$off('play-posts:changed', syncPlayChange))
 onShow(() => {
   // 从详情页返回时以服务端状态刷新人数与加入状态，避免列表停留在旧数据。
-  if (initialized) store.loadPlayPosts().catch(() => undefined)
+  if (initialized) store.loadPlayPosts(true).catch(() => undefined)
+})
+// H5 浏览器后退可能由浏览器恢复页面而不触发框架 onShow，需要额外监听。
+const refreshOnHistoryReturn = () => {
+  if (initialized) store.loadPlayPosts(true).catch(() => undefined)
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', refreshOnHistoryReturn)
+  window.addEventListener('pageshow', refreshOnHistoryReturn)
+}
+onUnmounted(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('popstate', refreshOnHistoryReturn)
+    window.removeEventListener('pageshow', refreshOnHistoryReturn)
+  }
 })
 function selectFilter(value: 'ALL' | 'OPEN' | 'FULL') {
   filter.value = value

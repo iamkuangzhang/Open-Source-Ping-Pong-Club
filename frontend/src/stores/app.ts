@@ -462,13 +462,13 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async loadPlayPosts() {
-      this.playPostsStatus = 'loading'
+    async loadPlayPosts(silent = false) {
+      if (!silent || !this.playPosts.length) this.playPostsStatus = 'loading'
       try {
         this.playPosts = await api.get<Post[]>('/play-posts') || []
         this.playPostsStatus = this.playPosts.length ? 'success' : 'empty'
       } catch (error) {
-        this.playPostsStatus = 'error'
+        if (!silent || !this.playPosts.length) this.playPostsStatus = 'error'
         console.error('[play-posts] load failed', error)
         throw error
       }
@@ -794,24 +794,42 @@ export const useAppStore = defineStore('app', {
       }, '约球已发布')
     },
     async joinPlayPost(id: string) {
-      await this.run(async () => {
+      const previous = this.playPosts
+      this.playPosts = this.playPosts.map(item => item.id === id
+        ? { ...item, joined: 1, participant_count: Number(item.participant_count || 0) + 1 }
+        : item)
+      uni.$emit('play-posts:changed', { id, joined: true })
+      this.error = ''
+      this.success = ''
+      try {
         await api.post(`/play-posts/${id}/participants`)
-        this.playPosts = this.playPosts.map(item => item.id === id
-          ? { ...item, joined: 1, participant_count: Number(item.participant_count || 0) + 1 }
-          : item)
-        uni.$emit('play-posts:changed', { id, joined: true })
-        await this.loadPlayPosts().catch(() => undefined)
-      }, '已加入约球')
+        this.success = '已加入约球'
+      } catch (error) {
+        this.playPosts = previous
+        uni.$emit('play-posts:changed', { id, joined: false })
+        this.error = messageOf(error)
+        throw error
+      }
+      await this.loadPlayPosts(true).catch(() => undefined)
     },
     async leavePlayPost(id: string) {
-      await this.run(async () => {
+      const previous = this.playPosts
+      this.playPosts = this.playPosts.map(item => item.id === id
+        ? { ...item, joined: 0, participant_count: Math.max(0, Number(item.participant_count || 0) - 1) }
+        : item)
+      uni.$emit('play-posts:changed', { id, joined: false })
+      this.error = ''
+      this.success = ''
+      try {
         await api.delete(`/play-posts/${id}/participants/me`)
-        this.playPosts = this.playPosts.map(item => item.id === id
-          ? { ...item, joined: 0, participant_count: Math.max(0, Number(item.participant_count || 0) - 1) }
-          : item)
-        uni.$emit('play-posts:changed', { id, joined: false })
-        await this.loadPlayPosts().catch(() => undefined)
-      }, '已退出约球')
+        this.success = '已退出约球'
+      } catch (error) {
+        this.playPosts = previous
+        uni.$emit('play-posts:changed', { id, joined: true })
+        this.error = messageOf(error)
+        throw error
+      }
+      await this.loadPlayPosts(true).catch(() => undefined)
     },
     async createMarketPost(payload?: Record<string, unknown>) {
       await this.run(async () => {

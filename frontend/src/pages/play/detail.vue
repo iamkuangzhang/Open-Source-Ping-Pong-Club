@@ -45,23 +45,26 @@ async function toggleJoin() {
   if (!store.signedIn) return go('/pages/auth/login')
   if (!item.value || submitting.value || (full.value && !joined.value)) return
   const post = item.value
+  const wasJoined = joined.value
+  const previousCount = Number(item.value.participant_count || 0)
   submitting.value = true
   store.error = ''
+  // 先更新当前界面，请求失败时再回滚，避免必须刷新浏览器才能看到结果。
+  joined.value = !wasJoined
+  item.value.participant_count = Math.max(0, previousCount + (wasJoined ? -1 : 1))
   try {
-    if (joined.value) {
+    if (wasJoined) {
       await store.leavePlayPost(post.id)
-      joined.value = false
-      if (item.value) item.value.participant_count = Math.max(0, Number(item.value.participant_count || 0) - 1)
       uni.showToast({ title: '已退出约球', icon: 'none' })
     } else {
       await store.joinPlayPost(post.id)
-      joined.value = true
-      if (item.value) item.value.participant_count = Number(item.value.participant_count || 0) + 1
       uni.showToast({ title: '已加入约球', icon: 'none' })
     }
-    // 操作结果先即时反馈，后台重新拉取服务端最终状态。
-    await loadPost(post.id).catch(() => undefined)
+    // 服务端最终状态在后台校准，不阻塞按钮切换。
+    void loadPost(post.id).catch(() => undefined)
   } catch (error) {
+    joined.value = wasJoined
+    if (item.value) item.value.participant_count = previousCount
     const apiError = error as ApiError
     const message = apiError.code === 'PLAY_ALREADY_JOINED' ? '你已经加入该约球'
       : apiError.code === 'PLAY_POST_FULL' ? '名额刚刚已满，请看看其他约球'
