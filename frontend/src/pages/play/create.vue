@@ -24,9 +24,9 @@ function setField(key: 'title' | 'date' | 'time' | 'location' | 'count' | 'minRa
 }
 
 async function submit() {
-  if (!form.title.trim() || !form.location.trim() || !form.contact.trim()) {
-    return uni.showToast({ title: '请填写标题、地点和联系方式', icon: 'none' })
-  }
+  if (!form.title.trim()) return uni.showToast({ title: '请填写标题', icon: 'none' })
+  if (!form.location.trim()) return uni.showToast({ title: '请填写地点', icon: 'none' })
+  if (!form.contact.trim()) return uni.showToast({ title: '请填写联系方式', icon: 'none' })
   const range = form.minRating || form.maxRating
     ? `\n水平：${form.minRating || '不限'}–${form.maxRating || '不限'}`
     : ''
