@@ -145,9 +145,9 @@ public class CommunityController {
     requireOwner(id, p.userId(), "MARKETPLACE", "MARKET_POST_NOT_FOUND", "MARKET_POST_NOT_OWNER");
     int changed = jdbc.update("""
         update community_posts
-        set title=?,content=?,visibility=?,expires_at=?,price=?,contact=?,updated_at=current_timestamp
+        set title=?,content=?,visibility=?,expires_at=?,price=?,contact=?,image_url=?,updated_at=current_timestamp
         where id=? and post_type='MARKETPLACE' and status <> 'SOLD'
-        """, r.title(), r.content(), visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.price(), r.contact(), id);
+        """, r.title(), r.content(), visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.price(), r.contact(), r.imageUrl(), id);
     if (changed != 1) throw new BusinessException(HttpStatus.CONFLICT, "MARKET_POST_SOLD", "sold post cannot be edited");
     return ApiResponse.ok(null);
   }
@@ -183,7 +183,7 @@ public class CommunityController {
     String statusFilter = includeSold ? "status in ('ON_SALE','SOLD','PUBLISHED')" : "status='PUBLISHED'";
     return ApiResponse.ok(jdbc.queryForList("""
         select p.id,p.post_type,p.title,p.content,p.author_user_id,p.status,p.visibility,p.expires_at,p.max_participants,
-               p.event_time,p.location,p.contact,p.price,p.min_rating,p.max_rating,p.created_at,
+               p.event_time,p.location,p.contact,p.price,p.min_rating,p.max_rating,p.image_url,p.created_at,
                (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count,
                (select count(*) from meetup_participants mp where mp.post_id=p.id and mp.user_id=?) as joined
         from community_posts p
@@ -196,9 +196,9 @@ public class CommunityController {
   private ApiResponse<Map<String, UUID>> create(UUID user, String type, String status, Create r) {
     UUID id = UUID.randomUUID();
     jdbc.update("""
-        insert into community_posts(id,post_type,title,content,author_user_id,status,visibility,expires_at,max_participants,event_time,location,contact,price,min_rating,max_rating)
-        values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, id, type, r.title(), r.content(), user, status, visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), r.price(), r.minRating(), r.maxRating());
+        insert into community_posts(id,post_type,title,content,author_user_id,status,visibility,expires_at,max_participants,event_time,location,contact,price,min_rating,max_rating,image_url)
+        values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, id, type, r.title(), r.content(), user, status, visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), r.price(), r.minRating(), r.maxRating(), r.imageUrl());
     return ApiResponse.ok(Map.of("id", id));
   }
 
@@ -253,5 +253,6 @@ public class CommunityController {
       @Size(max = 120) String contact,
       @Size(max = 60) String price,
       @Min(0) Integer minRating,
-      @Min(0) Integer maxRating) {}
+      @Min(0) Integer maxRating,
+      @Size(max = 500) String imageUrl) {}
 }

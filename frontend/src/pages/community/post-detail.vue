@@ -207,6 +207,7 @@ async function report() {
         auto-height
       />
       <button
+        :key="`comment-${store.signedIn}-${Boolean(draft.trim())}-${store.forumCommentSubmitting}`"
         class="btn btn-primary btn-small"
         :disabled="store.forumCommentSubmitting || !store.signedIn || !draft.trim()"
         @click="submit"

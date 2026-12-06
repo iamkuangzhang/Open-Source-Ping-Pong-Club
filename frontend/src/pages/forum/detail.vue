@@ -153,7 +153,7 @@ async function submitReport() {
       <view class="comment-composer">
         <input v-if="store.signedIn" v-model="draft" class="input composer-input" maxlength="2000" placeholder="写下你的看法" confirm-type="send" @confirm="submitComment" />
         <button v-else class="btn btn-secondary btn-block" @click="go('/pages/auth/login')">登录后参与讨论</button>
-        <button v-if="store.signedIn" class="btn btn-primary btn-small" :disabled="forum.submitting || !draft.trim()" @click="submitComment">发送</button>
+        <button v-if="store.signedIn" :key="`send-${Boolean(draft.trim())}-${forum.submitting}`" class="btn btn-primary btn-small" :disabled="forum.submitting || !draft.trim()" @click="submitComment">发送</button>
       </view>
     </template>
 

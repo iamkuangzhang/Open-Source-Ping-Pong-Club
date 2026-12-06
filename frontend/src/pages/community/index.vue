@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useAppStore } from '../../stores/app'
+import { apiAsset } from '../../services/api'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import AppTabBar from '../../components/AppTabBar.vue'
@@ -93,7 +94,7 @@ function createContent() {
         <EmptyState v-if="!store.marketPosts.length" title="暂无二手信息" description="有新的器材发布后会显示在这里" icon="market" />
         <view v-else class="market-grid">
           <view v-for="item in store.marketPosts" :key="item.id" :class="['market-card', { sold: sold(item.status) }]" @click="go('/pages/community/market-detail', { id: item.id })">
-            <view class="market-image"><image v-if="hasMarketImage(item)" class="market-photo" :src="item.image_url" mode="aspectFill" @error="markMarketImageBroken(item.id)" /><AppIcon v-else name="market" size="lg" muted /><StatusBadge v-if="sold(item.status)" class="sold-badge" status="SOLD" label="已售" /></view>
+            <view class="market-image"><image v-if="hasMarketImage(item)" class="market-photo" :src="apiAsset(item.image_url)" mode="aspectFill" @error="markMarketImageBroken(item.id)" /><AppIcon v-else name="market" size="lg" muted /><StatusBadge v-if="sold(item.status)" class="sold-badge" status="SOLD" label="已售" /></view>
             <view class="market-body"><text class="market-title">{{ item.title }}</text><text class="price">{{ marketPrice(item.price) }}</text><text class="condition">{{ marketDescription(item.content) }}</text></view>
           </view>
         </view>

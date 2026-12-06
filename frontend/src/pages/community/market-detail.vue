@@ -7,7 +7,7 @@ import BottomAction from '../../components/BottomAction.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
-import { api } from '../../services/api'
+import { api, apiAsset } from '../../services/api'
 import { useAppStore, type Post } from '../../stores/app'
 
 const store = useAppStore()
@@ -55,7 +55,7 @@ const price = (value?: string) => value ? (value.startsWith('¥') ? value : `¥$
       @retry="load(postId)"
     />
     <template v-else-if="item">
-      <view class="product-image"><image v-if="item.image_url && !imageFailed" :src="item.image_url" mode="aspectFill" @error="imageFailed = true" /><AppIcon v-else name="market" size="lg" muted /><StatusBadge v-if="item.status === 'SOLD'" class="sold-status" status="SOLD" label="已售" /></view>
+      <view class="product-image"><image v-if="item.image_url && !imageFailed" :src="apiAsset(item.image_url)" mode="aspectFill" @error="imageFailed = true" /><AppIcon v-else name="market" size="lg" muted /><StatusBadge v-if="item.status === 'SOLD'" class="sold-status" status="SOLD" label="已售" /></view>
       <view class="product-title"><view><text class="page-title">{{ item.title }}</text><text class="price">{{ price(item.price) }}</text></view><StatusBadge :status="item.status" :label="item.status === 'SOLD' ? '已售出' : '在售'" /></view>
       <view class="section"><text class="section-title">物品说明</text><text class="body-copy">{{ item.content }}</text></view>
       <view class="section contact"><text>联系方式</text><text>{{ item.contact || '请通过发布者联系' }}</text></view>

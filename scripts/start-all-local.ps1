@@ -173,11 +173,21 @@ if (Test-Port 6379) {
 } else {
     $redisServer = Find-RedisServer
     $redisDir = Split-Path $redisServer -Parent
-    $redisConf = Join-Path $redisDir 'redis.windows.conf'
+    $redisConf = Join-Path $runDir 'redis-local.conf'
     $redisOut = Join-Path $logDir 'redis.log'
     $redisErr = Join-Path $logDir 'redis-error.log'
-    $redisArgs = @()
-    if (Test-Path -LiteralPath $redisConf) { $redisArgs = @($redisConf) }
+    # 本地 Redis 只保存登录令牌和临时二维码，关闭 RDB/AOF 可避免 Windows fork 失败导致写入被拒绝。
+    $redisDirConfig = $redisDir.Replace('\', '/')
+    @(
+        'bind 127.0.0.1',
+        'port 6379',
+        "dir $redisDirConfig",
+        'save ""',
+        'appendonly no',
+        'stop-writes-on-bgsave-error no',
+        'loglevel notice'
+    ) | Set-Content -LiteralPath $redisConf -Encoding Ascii
+    $redisArgs = @($redisConf)
     Write-Step "启动 Redis：$redisDir"
     $redisProcess = Start-Process -FilePath $redisServer -ArgumentList $redisArgs -WorkingDirectory $redisDir `
         -RedirectStandardOutput $redisOut -RedirectStandardError $redisErr -WindowStyle Hidden -PassThru

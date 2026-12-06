@@ -1,0 +1,9 @@
+CREATE TABLE post_image_files (
+  id UUID PRIMARY KEY,
+  uploader_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content_type VARCHAR(40) NOT NULL,
+  bytes BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE community_posts ADD COLUMN image_url VARCHAR(500);

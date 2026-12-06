@@ -74,7 +74,7 @@ class CommunityControllerTest {
     Instant expiresAt = Instant.parse("2026-10-18T10:00:00Z");
     var request = new CommunityController.Create(
         "Friday practice", "Singles practice", "PUBLIC", expiresAt, 2,
-        eventTime, "Gym table 1", "In-app contact", null, 1000, 5000);
+        eventTime, "Gym table 1", "In-app contact", null, 1000, 5000, null);
     var parameters = org.mockito.ArgumentCaptor.forClass(Object[].class);
     when(jdbc.update(startsWith("insert into community_posts"), any(Object[].class))).thenReturn(1);
 
@@ -135,7 +135,7 @@ class CommunityControllerTest {
   void playPostRejectsInvertedRatingRange() {
     var request = new CommunityController.Create(
         "Friday practice", "Singles practice", "PUBLIC", null, 4,
-        Instant.now(), "Gym table 1", "In-app contact", null, 5000, 1000);
+        Instant.now(), "Gym table 1", "In-app contact", null, 5000, 1000, null);
 
     var error = assertThrows(BusinessException.class, () -> controller.playPost(principal, request));
 
@@ -150,7 +150,7 @@ class CommunityControllerTest {
 
     controller.playPost(principal, new CommunityController.Create(
         "Friday practice", "Singles practice", "PUBLIC", null, 4,
-        Instant.now(), "Gym table 1", "In-app contact", null, 1000, 5000));
+        Instant.now(), "Gym table 1", "In-app contact", null, 1000, 5000, null));
 
     verify(jdbc).update(startsWith("insert into community_posts"), parameters.capture());
     assertEquals(1000, parameters.getValue()[13]);
@@ -199,7 +199,7 @@ class CommunityControllerTest {
   }
 
   private static CommunityController.Create create(Integer maxParticipants) {
-    return new CommunityController.Create("标题", "内容", "PUBLIC", null, maxParticipants, Instant.now(), "球馆", "contact", "10", null, null);
+    return new CommunityController.Create("标题", "内容", "PUBLIC", null, maxParticipants, Instant.now(), "球馆", "contact", "10", null, null, null);
   }
 
   private static Map<String, Object> playPost(UUID id, int maxParticipants) {

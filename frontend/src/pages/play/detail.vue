@@ -20,14 +20,10 @@ function applyPost(post: Post) {
   item.value = post
   // PostgreSQL count 可能返回数字或字符串，统一转换为布尔值。
   joined.value = Boolean(Number(post.joined) > 0)
-  // 同步列表缓存，返回列表时无需等待额外请求即可显示最新人数和加入状态。
-  const cached = store.playPosts.find(entry => entry.id === post.id)
-  if (cached) {
-    cached.participant_count = post.participant_count
-    cached.joined = post.joined
-    cached.min_rating = post.min_rating
-    cached.max_rating = post.max_rating
-  }
+  // 替换列表对象而不原地修改，确保返回列表时徽标和按钮一定重新渲染。
+  store.playPosts = store.playPosts.map(entry => entry.id === post.id
+    ? { ...entry, participant_count: post.participant_count, joined: post.joined, min_rating: post.min_rating, max_rating: post.max_rating }
+    : entry)
 }
 
 async function loadPost(id: string) {

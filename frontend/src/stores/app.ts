@@ -206,6 +206,8 @@ function messageOf(error: unknown) {
     PLAY_POST_RATING_RANGE_INVALID: '最低积分不能高于最高积分，请检查水平范围',
     AVATAR_TYPE_NOT_SUPPORTED: '头像仅支持 JPG、PNG 或 WebP 图片',
     AVATAR_TOO_LARGE: '头像文件不能超过 2MB',
+    IMAGE_TYPE_NOT_SUPPORTED: '图片仅支持 JPG、PNG 或 WebP 格式',
+    IMAGE_TOO_LARGE: '图片不能超过 2MB',
     NETWORK_ERROR: '网络连接失败，请检查网络后重试'
   }
   if (apiError.code && businessMessages[apiError.code]) return businessMessages[apiError.code]
@@ -553,6 +555,16 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
+    async uploadPostImage(filePath: string) {
+      this.error = ''
+      try {
+        const result = await api.upload<{ imageUrl: string }>('/images', filePath)
+        return result.imageUrl
+      } catch (error) {
+        this.error = messageOf(error)
+        throw error
+      }
+    },
     async updateProfile(payload: { nickname: string; realName?: string; avatarUrl?: string; college?: string; major?: string; grade?: string; bio?: string }) {
       await this.run(async () => {
         this.me = await api.put<User>('/users/me', payload)
@@ -784,22 +796,18 @@ export const useAppStore = defineStore('app', {
     async joinPlayPost(id: string) {
       await this.run(async () => {
         await api.post(`/play-posts/${id}/participants`)
-        const cached = this.playPosts.find(item => item.id === id)
-        if (cached) {
-          cached.joined = 1
-          cached.participant_count = Number(cached.participant_count || 0) + 1
-        }
+        this.playPosts = this.playPosts.map(item => item.id === id
+          ? { ...item, joined: 1, participant_count: Number(item.participant_count || 0) + 1 }
+          : item)
         await this.loadPlayPosts().catch(() => undefined)
       }, '已加入约球')
     },
     async leavePlayPost(id: string) {
       await this.run(async () => {
         await api.delete(`/play-posts/${id}/participants/me`)
-        const cached = this.playPosts.find(item => item.id === id)
-        if (cached) {
-          cached.joined = 0
-          cached.participant_count = Math.max(0, Number(cached.participant_count || 0) - 1)
-        }
+        this.playPosts = this.playPosts.map(item => item.id === id
+          ? { ...item, joined: 0, participant_count: Math.max(0, Number(item.participant_count || 0) - 1) }
+          : item)
         await this.loadPlayPosts().catch(() => undefined)
       }, '已退出约球')
     },

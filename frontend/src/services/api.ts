@@ -91,6 +91,12 @@ function request<T>(method: UniApp.RequestOptions['method'], path: string, body?
   })
 }
 
+export function apiAsset(url?: string) {
+  const value = (url || '').trim()
+  if (!value || !value.startsWith('/api/') || !/^https?:\/\//.test(apiConfig.baseUrl)) return value
+  return apiConfig.baseUrl.replace(/\/api\/v1\/?$/, '') + value
+}
+
 function upload<T>(path: string, filePath: string): Promise<T> {
   return new Promise((resolve, reject) => {
     uni.uploadFile({
