@@ -95,19 +95,36 @@ APP_JWT_REFRESH_TTL_DAYS=30
 
 ## 本地启动
 
-### 1. 启动后端
+推荐在项目根目录双击 `start-local.cmd`，一次启动 PostgreSQL、Redis、Spring Boot 与 H5 前端。也可以在 PowerShell 中运行：
+
+```powershell
+.\scripts\start-all-local.ps1
+```
+
+启动后访问：
+
+- H5：<http://127.0.0.1:5176>
+- 后端健康检查：<http://127.0.0.1:8080/actuator/health>
+
+前端使用 VS Code、后端使用 IntelliJ IDEA 的配置方式、`-SkipBackend` 参数、日志位置与停止脚本，见：
+
+- `docs/LOCAL_DEVELOPMENT.md`
+
+停止由一键脚本启动的服务：
+
+```powershell
+.\scripts\stop-all-local.ps1
+```
+
+### 手动启动（可选）
+
+后端：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1
 ```
 
-健康检查：
-
-```text
-http://127.0.0.1:8080/actuator/health
-```
-
-### 2. 启动 H5
+H5：
 
 ```powershell
 cd frontend
