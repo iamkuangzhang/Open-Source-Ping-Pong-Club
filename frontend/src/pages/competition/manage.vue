@@ -69,7 +69,7 @@ async function act(key: string) {
   if (key === 'score') return go(detail.value?.format === 'ROUND_ROBIN' ? '/pages/competition/groups' : '/pages/competition/bracket', { id: id.value, manage: 1 })
   if (key === 'settings') return go('/pages/competition/create', { id: id.value })
   if (key === 'control') return command(status === 'DRAFT' ? 'publish' : status === 'REGISTRATION' ? 'close-registration' : 'start')
-  if (key === 'result') return command(status === 'RUNNING' ? 'enter-result-confirming' : 'finalize')
+  if (key === 'result') return go('/pages/competition/result', { id: id.value })
 }
 
 async function command(action: string) {

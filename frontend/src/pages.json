@@ -14,6 +14,7 @@
     { "path": "pages/competition/arrange", "style": { "navigationStyle": "custom" } },
     { "path": "pages/competition/bracket", "style": { "navigationStyle": "custom" } },
     { "path": "pages/competition/groups", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/competition/result", "style": { "navigationStyle": "custom" } },
     { "path": "pages/match/detail", "style": { "navigationStyle": "custom" } },
     { "path": "pages/match/scoring", "style": { "navigationStyle": "custom" } },
     { "path": "pages/play/detail", "style": { "navigationStyle": "custom" } },
