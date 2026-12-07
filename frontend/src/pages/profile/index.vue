@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { useAppStore } from '../../stores/app'
+import { watchRefresh } from '../../utils/live-refresh'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import AppTabBar from '../../components/AppTabBar.vue'
@@ -13,7 +15,21 @@ import { go } from '../../utils/ui'
 type MenuItem = { label: string; icon: string; path?: string; auth?: boolean; action?: 'about' | 'settings' }
 
 const store = useAppStore()
-onMounted(() => store.bootstrap())
+let initialized = false
+onMounted(async () => { await store.bootstrap(); initialized = true })
+
+// 成员标识按版本号整体重建：H5 下 isMember 变化不自动重绘徽标。
+const memberVersion = ref(0)
+async function syncMembership() {
+  if (!initialized) return
+  const before = store.isMember
+  await store.refreshMembership()
+  if (before !== store.isMember) memberVersion.value++
+}
+onShow(() => { syncMembership().catch(() => undefined) })
+const stopRefresh = watchRefresh('membership', () => { syncMembership().catch(() => undefined) },
+  { onFocus: () => { syncMembership().catch(() => undefined) } })
+onUnmounted(() => stopRefresh())
 
 const rank = computed(() => store.rating ? store.leaderboard.findIndex(item => item.user_id === store.rating?.user_id) + 1 : 0)
 const memberNumber = computed(() => store.isMember ? '成员档案已认证' : '')
@@ -81,17 +97,17 @@ function openMenu(item: MenuItem) {
           <UserAvatar :name="store.me?.nickname" :src="store.me?.avatarUrl" size="lg" />
           <view class="profile-copy">
             <text class="profile-name">{{ store.me?.nickname || '开源乓协用户' }}</text>
-            <view class="identity"><StatusBadge :label="store.isMember ? '正式成员' : '普通用户'" :status="store.isMember ? 'ACTIVE' : 'PENDING'" /><text v-if="store.isMember" class="member-no">{{ memberNumber }}</text></view>
+            <view :key="memberVersion" class="identity"><StatusBadge :label="store.isMember ? '正式成员' : '普通用户'" :status="store.isMember ? 'ACTIVE' : 'PENDING'" /><text v-if="store.isMember" class="member-no">{{ memberNumber }}</text></view>
           </view>
           <button class="edit-button" @click="go('/pages/profile/edit')">编辑资料</button>
         </view>
 
-        <view v-if="store.isMember" class="stat-strip">
+        <view v-if="store.isMember" :key="'stat-' + memberVersion" class="stat-strip">
           <view class="stat-item"><text class="stat-value">{{ store.rating?.current_rating }}</text><text class="stat-label">积分</text></view>
           <view class="stat-item"><text class="stat-value">{{ rank || '—' }}</text><text class="stat-label">排名</text></view>
           <view class="stat-item"><text class="stat-value">{{ store.winRate }}</text><text class="stat-label">胜率</text></view>
         </view>
-        <view v-else class="membership-entry" @click="go('/pages/membership/apply')">
+        <view v-else :key="'join-' + memberVersion" class="membership-entry" @click="go('/pages/membership/apply')">
           <view class="membership-icon"><AppIcon name="member-qr" /></view>
           <view><text>加入开源乓协</text><text>审核通过后成为正式成员并获得初始积分</text></view>
           <AppIcon name="chevron-right" />

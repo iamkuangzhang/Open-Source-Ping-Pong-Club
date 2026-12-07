@@ -630,13 +630,52 @@ export const useAppStore = defineStore('app', {
           reason: '希望加入开源乓协参与活动'
         })
         await this.loadPrivate()
+        notifyRefresh('membership', { source: 'apply' })
       }, '已提交加入申请')
     },
     async reviewApplication(id: string, approve = true) {
       await this.run(async () => {
         await api.post(`/admin/membership/applications/${id}/${approve ? 'approve' : 'reject'}`, { comment: '移动端审核' })
         await this.loadPrivate()
+        notifyRefresh('membership', { source: 'admin-review', id })
       }, approve ? '已审核通过' : '已拒绝申请')
+    },
+    // 轻量刷新成员状态：供各页面收到通知/切回前台时调用，不触发全量引导。
+    async refreshMembership() {
+      const tasks: Promise<unknown>[] = [
+        api.get<MembershipApplication | null>('/membership/applications/me')
+          .then((value) => { this.application = value })
+          .catch(() => undefined)
+      ]
+      if (this.accessToken) {
+        tasks.push(
+          api.get<RatingAccount | null>('/ratings/me')
+            .then((value) => {
+              this.rating = value
+              this.ratingSummaryStatus = value ? 'success' : 'empty'
+            })
+            .catch(() => undefined)
+        )
+        tasks.push(
+          api.get<AppNotification[]>('/notifications')
+            .then((value) => {
+              this.notifications = value || []
+              this.notificationsStatus = this.notifications.length ? 'success' : 'empty'
+            })
+            .catch(() => undefined)
+        )
+      }
+      await Promise.allSettled(tasks)
+    },
+    async refreshAdminApplications() {
+      if (!this.accessToken) return
+      try {
+        this.adminApplications = await api.get<MembershipApplication[]>('/admin/membership/applications')
+        this.adminAccess = true
+      } catch {
+        this.adminApplications = []
+        this.adminAccess = false
+      }
     },
     async generateQr() {
       await this.run(async () => {

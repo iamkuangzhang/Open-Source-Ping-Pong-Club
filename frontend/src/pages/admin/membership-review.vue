@@ -1,15 +1,51 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import { useAppStore, type MembershipApplication } from '../../stores/app'
+import { watchRefresh } from '../../utils/live-refresh'
 
 const store = useAppStore()
 const selected = ref<MembershipApplication | null>(null)
-onMounted(() => store.bootstrap())
-async function review(approve: boolean) { if (!selected.value) return; try { await store.reviewApplication(selected.value.id, approve); selected.value = null } catch { /* Store renders feedback. */ } }
+// H5 已渲染节点不总随响应式变化重绘：列表容器按版本号整体重建，保证新申请即时出现。
+const listVersion = ref(0)
+let ready = false
+
+async function refresh() {
+  await store.refreshAdminApplications()
+  listVersion.value++
+}
+
+onLoad(async () => {
+  await store.bootstrap()
+  listVersion.value++
+  ready = true
+})
+
+onShow(() => {
+  if (ready) refresh().catch(() => undefined)
+})
+
+// 普通用户提交申请或跨标签页数据变化即时同步；管理端自身审核由 review() 处理，避免竞态。
+const stopRefresh = watchRefresh('membership', (detail) => {
+  if (detail?.source === 'admin-review') return
+  if (ready) refresh().catch(() => undefined)
+}, { onFocus: () => { if (ready) refresh().catch(() => undefined) } })
+onUnmounted(() => stopRefresh())
+
+async function review(approve: boolean) {
+  if (!selected.value) return
+  const id = selected.value.id
+  try {
+    await store.reviewApplication(id, approve)
+    selected.value = null
+    // 审核后该申请离开待审队列，立即重建列表使界面即时反映。
+    await refresh()
+  } catch { /* Store renders feedback. */ }
+}
 </script>
 
 <template>
@@ -17,7 +53,7 @@ async function review(approve: boolean) { if (!selected.value) return; try { awa
     <AppHeader title="成员审核" subtitle="核对申请资料后完成审核" backable />
     <LoadingState v-if="store.loading && !store.adminApplications.length" text="正在加载申请" />
     <EmptyState v-else-if="!store.adminApplications.length" title="暂无待审核申请" description="新的申请会显示在这里" />
-    <view v-else class="review-list"><view v-for="item in store.adminApplications" :key="item.id" class="application" @click="selected = item"><view><text class="row-title">{{ item.realName || item.real_name || item.nickname || '申请人' }}</text><text class="row-meta">申请加入开源乓协</text></view><StatusBadge :status="item.status" /></view></view>
+    <view v-else :key="listVersion" class="review-list"><view v-for="item in store.adminApplications" :key="item.id" class="application" @click="selected = item"><view><text class="row-title">{{ item.realName || item.real_name || item.nickname || '申请人' }}</text><text class="row-meta">申请加入开源乓协</text></view><StatusBadge :status="item.status" /></view></view>
     <view v-if="selected" class="sheet-mask" @click.self="selected = null"><view class="sheet"><view class="sheet-handle" /><text class="page-title">审核申请</text><view class="applicant"><text class="row-title">{{ selected.realName || selected.real_name || selected.nickname }}</text><text class="row-meta">当前状态：{{ selected.status }}</text></view><text class="review-note">请确认申请信息。审核通过后，申请人将成为正式成员并获得初始积分。</text><view class="sheet-actions"><button class="btn btn-secondary" @click="review(false)">拒绝</button><button class="btn btn-primary" @click="review(true)">通过</button></view></view></view>
   </view>
 </template>

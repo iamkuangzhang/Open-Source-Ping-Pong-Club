@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
@@ -10,6 +10,7 @@ import SectionHeader from '../../components/SectionHeader.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import UserAvatar from '../../components/UserAvatar.vue'
 import { useAppStore } from '../../stores/app'
+import { watchRefresh } from '../../utils/live-refresh'
 import { formatDate, go } from '../../utils/ui'
 
 const store = useAppStore()
@@ -18,11 +19,23 @@ onMounted(async () => {
   await store.bootstrap()
   initialized = true
 })
+// 成员标识按版本号整体重建：H5 下 isMember 变化不自动重绘徽标。
+const memberVersion = ref(0)
+async function syncMembership() {
+  if (!initialized) return
+  const before = store.isMember
+  await store.refreshMembership()
+  if (before !== store.isMember) memberVersion.value++
+}
 onShow(() => {
   if (!initialized) return
   // 从约球、二手详情返回首页时同步最新状态，不依赖手动刷新浏览器。
-  Promise.allSettled([store.loadPlayPosts(), store.loadMarketPosts()])
+  Promise.allSettled([store.loadPlayPosts(), store.loadMarketPosts(), syncMembership()])
 })
+// 管理员审核入会申请后即时刷新成员状态与首页标识。
+const stopRefresh = watchRefresh('membership', () => { syncMembership().catch(() => undefined) },
+  { onFocus: () => { syncMembership().catch(() => undefined) } })
+onUnmounted(() => stopRefresh())
 
 const rank = computed(() => store.rating
   ? store.leaderboard.findIndex((item) => item.user_id === store.rating?.user_id) + 1
@@ -67,13 +80,13 @@ const shortcuts = computed(() => {
           <UserAvatar :name="store.me?.nickname" :src="store.me?.avatarUrl" size="lg" />
           <view class="hero-user-copy">
             <text class="hero-title">{{ store.me?.nickname || '球友' }}</text>
-            <view class="hero-badges">
+            <view :key="memberVersion" class="hero-badges">
               <StatusBadge :status="store.isMember ? 'MEMBER' : 'USER'" :label="store.isMember ? '正式成员' : '注册用户'" />
               <text v-if="store.isMember" class="hero-metric">积分 {{ store.rating?.current_rating }} · 排名 #{{ rank || '—' }}</text>
             </view>
           </view>
         </view>
-        <button v-if="!store.isMember" class="btn btn-primary btn-small" @click="go('/pages/membership/apply')">申请加入</button>
+        <button v-if="!store.isMember" :key="'apply-' + memberVersion" class="btn btn-primary btn-small" @click="go('/pages/membership/apply')">申请加入</button>
       </template>
     </view>
 
