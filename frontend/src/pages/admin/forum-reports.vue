@@ -2,6 +2,8 @@
 import { computed, onUnmounted, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { watchRefresh } from '../../utils/live-refresh'
+import { removeReportCardDom, syncReportPanelDom } from '../../utils/instant-dom'
+import type { ForumReport } from '../../stores/app'
 import AppHeader from '../../components/AppHeader.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
@@ -18,10 +20,20 @@ const filters: Array<{ key: ForumReportStatus; label: string }> = [
   { key: 'DISMISSED', label: '已驳回' }
 ]
 const notes = reactive<Record<string, string>>({})
+// uni-app H5 下标量 ref / store 字段变化不会驱动 v-if/v-show 分支重绘，
+// 但数组整体替换能驱动 v-for 重建。故把每行连同展开/提交态放进数组，
+// 通过整体替换 rows 来保证交互状态即时反映到界面。
+type Row = { report: ForumReport; expanded: boolean; submitting: boolean }
+const rows = ref<Row[]>([])
 const expandedId = ref('')
 const submittingId = ref('')
-const listRevision = ref(0)
-const actionRevision = ref(0)
+function rebuildRows() {
+  rows.value = store.forumReports.map(report => ({
+    report,
+    expanded: expandedId.value === report.id,
+    submitting: submittingId.value === report.id
+  }))
+}
 const canReview = (report: { id: string }) => Boolean((notes[report.id] || '').trim()) && submittingId.value !== report.id
 
 const denied = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'FORBIDDEN')
@@ -31,6 +43,15 @@ const statusLabel = (status?: string) => ({ PENDING: '待处理', HIDDEN: '已�
 const postStatusLabel = (status?: string) => ({ PUBLISHED: '公开中', HIDDEN: '已隐藏', DELETED: '已删除' } as Record<string, string>)[status || ''] || '未知'
 const activeFilter = computed(() => store.forumReportsFilter)
 
+// H5 已渲染节点不总随响应式状态重绘：对齐面板与汇总数字。
+function paintModeration() {
+  if (typeof document === 'undefined') return
+  rows.value.forEach(row => syncReportPanelDom(row.report.id, row.expanded))
+  const summary = document.querySelector('.queue-summary-text')
+  const counts = store.forumReportCounts
+  if (summary) (summary as HTMLElement).innerText = `举报总数 ${counts.PENDING + counts.HIDDEN + counts.DISMISSED} · 待处理 ${counts.PENDING}`
+}
+
 let adminReady = false
 onLoad(async () => {
   store.initApi()
@@ -38,8 +59,10 @@ onLoad(async () => {
   adminReady = true
 })
 
-// 普通用户提交举报或管理端处理后即时同步队列，跨标签页通过 localStorage 信号到达。
-const stopRefresh = watchRefresh('forum-reports', () => {
+// 普通用户提交举报或跨标签页数据变化即时同步队列。
+// 管理端自身的处理动作由 review()/reviewAppeal() 自行刷新，跳过以避免并发刷新竞态。
+const stopRefresh = watchRefresh('forum-reports', (detail) => {
+  if (detail?.source === 'admin-review') return
   if (adminReady) refresh().catch(() => undefined)
 }, { onFocus: () => { if (adminReady) refresh().catch(() => undefined) } })
 onUnmounted(() => stopRefresh())
@@ -52,12 +75,12 @@ async function refresh(status: ForumReportStatus = store.forumReportsFilter, pag
   store.success = ''
   store.error = ''
   expandedId.value = ''
-  listRevision.value++
   await Promise.all([
     store.loadForumReports(status, page).catch(() => undefined),
     store.loadForumReportSummary()
   ])
-  listRevision.value++
+  rebuildRows()
+  paintModeration()
 }
 
 async function switchFilter(status: ForumReportStatus) {
@@ -72,7 +95,8 @@ async function turnPage(page: number) {
 function toggle(reportId: string) {
   expandedId.value = expandedId.value === reportId ? '' : reportId
   if (!notes[reportId]) notes[reportId] = ''
-  listRevision.value++
+  rebuildRows()
+  paintModeration()
 }
 
 const appealLabel = (status?: string) => ({ PENDING: '待处理申诉', APPROVED: '申诉已通过', REJECTED: '申诉已驳回' } as Record<string, string>)[status || ''] || ''
@@ -89,12 +113,15 @@ async function reviewAppeal(reportId: string, action: 'APPROVE' | 'REJECT') {
     await store.reviewForumAppeal(reportId, action, note)
     notes[noteKey] = ''
     expandedId.value = ''
+    // 申诉通过后该举报离开当前队列，立即从界面移除，避免顶部计数已变而卡片仍在。
+    if (action === 'APPROVE') removeReportCardDom(reportId)
     uni.showToast({ title: action === 'APPROVE' ? '申诉已通过' : '申诉已驳回', icon: 'none' })
-    listRevision.value++
+    await refresh()
   } catch {
     // 错误由页面内的 store.error 展示
   } finally {
     submittingId.value = ''
+    rebuildRows()
   }
 }
 
@@ -119,12 +146,15 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
     await store.reviewForumReport(reportId, action, note)
     notes[reportId] = ''
     expandedId.value = ''
+    // 处理后该举报离开待处理队列，立即从界面移除，避免计数已变而卡片仍在。
+    removeReportCardDom(reportId)
     uni.showToast({ title: action === 'HIDE' ? '内容已隐藏' : '举报已驳回', icon: 'none' })
-    listRevision.value++
+    await refresh()
   } catch {
     // 失败反馈由 store.error 在页面内渲染
   } finally {
     submittingId.value = ''
+    rebuildRows()
   }
 }
 </script>
@@ -166,7 +196,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
       <view class="segment report-filters" role="tablist">
         <view
           v-for="item in filters"
-          :key="`${item.key}-${activeFilter}`"
+          :key="item.key"
           role="button"
           :class="['segment-item', { active: activeFilter === item.key }]"
           @click="switchFilter(item.key)"
@@ -189,75 +219,73 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
         :description="activeFilter === 'PENDING' ? '球友提交的新举报会进入这里' : '切换到其他状态可查看历史处理记录'"
       />
 
-      <view v-else :key="`report-list-${listRevision}`" class="report-list">
+      <view v-else class="report-list">
         <view
-          v-for="report in store.forumReports"
-          :key="`${report.id}-${activeFilter}-${expandedId === report.id}-${submittingId === report.id}`"
+          v-for="row in rows"
+          :key="row.report.id"
+          :data-report-id="row.report.id"
           class="report-card"
         >
           <view class="report-top">
-            <StatusBadge :status="report.status" :label="statusLabel(report.status)" />
-            <text class="report-time">{{ formatDate(report.created_at) }}</text>
+            <StatusBadge :status="row.report.status" :label="statusLabel(row.report.status)" />
+            <text class="report-time">{{ formatDate(row.report.created_at) }}</text>
           </view>
-          <text class="card-title">{{ report.post_title || '内容已不存在' }}</text>
-          <text class="report-content">{{ report.post_content || '原内容不可用' }}</text>
-          <view class="report-reason"><text class="reason-label">举报原因</text><text class="reason-text">{{ report.reason }}</text></view>
+          <text class="card-title">{{ row.report.post_title || '内容已不存在' }}</text>
+          <text class="report-content">{{ row.report.post_content || '原内容不可用' }}</text>
+          <view class="report-reason"><text class="reason-label">举报原因</text><text class="reason-text">{{ row.report.reason }}</text></view>
           <view class="report-foot">
-            <text class="caption">帖子状态：{{ postStatusLabel(report.post_status) }} · 举报人 {{ store.userLabel(report.reporter_user_id) }}</text>
+            <text class="caption">帖子状态：{{ postStatusLabel(row.report.post_status) }} · 举报人 {{ store.userLabel(row.report.reporter_user_id) }}</text>
             <view
-              v-if="report.post_status === 'PUBLISHED'"
+              v-if="row.report.post_status === 'PUBLISHED'"
               class="btn btn-text btn-small"
               role="button"
-              @click="go('/pages/community/post-detail', { id: report.post_id })"
+              @click="go('/pages/community/post-detail', { id: row.report.post_id })"
             >查看</view>
           </view>
 
-          <template v-if="report.status === 'PENDING'">
+          <template v-if="row.report.status === 'PENDING'">
             <view
-              v-if="expandedId !== report.id"
-              :key="`handle-${report.id}-${activeFilter}`"
+              v-show="!row.expanded"
               class="btn btn-secondary btn-block handle"
               role="button"
-              @click="toggle(report.id)"
+              @click="toggle(row.report.id)"
             >处理这条举报</view>
-            <view v-else class="handle-panel">
+            <view v-show="row.expanded" class="handle-panel">
               <textarea
-                v-model="notes[report.id]"
+                v-model="notes[row.report.id]"
                 class="textarea handle-note"
-                @input="actionRevision++"
                 placeholder="填写处理说明，例如：已核实为广告内容，予以隐藏"
                 :maxlength="500"
                 auto-height
               />
               <text class="form-hint">处理说明必填，会随处理动作写入审计日志。</text>
-              <view :key="`actions-${report.id}-${actionRevision}`" class="handle-actions">
-                <view class="btn btn-danger btn-small" role="button" @click="review(report.id, 'HIDE')">隐藏内容</view>
-                <view class="btn btn-secondary btn-small" role="button" @click="review(report.id, 'DISMISS')">驳回举报</view>
-                <view class="btn btn-text btn-small" role="button" @click="expandedId = ''">取消</view>
+              <view class="handle-actions">
+                <view class="btn btn-danger btn-small" role="button" @click="review(row.report.id, 'HIDE')">隐藏内容</view>
+                <view class="btn btn-secondary btn-small" role="button" @click="review(row.report.id, 'DISMISS')">驳回举报</view>
+                <view class="btn btn-text btn-small" role="button" @click="toggle(row.report.id)">取消</view>
               </view>
             </view>
           </template>
           <view v-else class="reviewed">
-            <text class="caption">处理时间：{{ formatDate(report.reviewed_at) }} · 处理人 {{ store.userLabel(report.reviewed_by) }}</text>
-            <text v-if="report.review_note" class="reviewed-note">{{ report.review_note }}</text>
+            <text class="caption">处理时间：{{ formatDate(row.report.reviewed_at) }} · 处理人 {{ store.userLabel(row.report.reviewed_by) }}</text>
+            <text v-if="row.report.review_note" class="reviewed-note">{{ row.report.review_note }}</text>
           </view>
 
-          <view v-if="report.appeal_status && report.appeal_status !== 'NONE'" class="appeal-review">
-            <view class="report-top"><StatusBadge :status="report.appeal_status === 'PENDING' ? 'PENDING' : report.appeal_status" :label="appealLabel(report.appeal_status)" /><text class="report-time">{{ formatDate(report.appealed_at) }}</text></view>
-            <text v-if="report.appeal_reason" class="reviewed-note">申诉理由：{{ report.appeal_reason }}</text>
-            <text v-if="report.appeal_review_note" class="reviewed-note">申诉处理说明：{{ report.appeal_review_note }}</text>
-            <template v-if="report.appeal_status === 'PENDING'">
+          <view v-if="row.report.appeal_status && row.report.appeal_status !== 'NONE'" class="appeal-review">
+            <view class="report-top"><StatusBadge :status="row.report.appeal_status === 'PENDING' ? 'PENDING' : row.report.appeal_status" :label="appealLabel(row.report.appeal_status)" /><text class="report-time">{{ formatDate(row.report.appealed_at) }}</text></view>
+            <text v-if="row.report.appeal_reason" class="reviewed-note">申诉理由：{{ row.report.appeal_reason }}</text>
+            <text v-if="row.report.appeal_review_note" class="reviewed-note">申诉处理说明：{{ row.report.appeal_review_note }}</text>
+            <template v-if="row.report.appeal_status === 'PENDING'">
               <textarea
-                v-model="notes[`${report.id}-appeal`]"
+                v-model="notes[`${row.report.id}-appeal`]"
                 class="textarea handle-note"
-                @input="actionRevision++"
                 placeholder="填写申诉处理说明"
                 :maxlength="500"
                 auto-height
               />
-              <view :key="`actions-${report.id}-${actionRevision}`" class="handle-actions">
-                <view class="btn btn-primary btn-small" role="button" @click="reviewAppeal(report.id, 'APPROVE')">通过申诉</view>
-                <view class="btn btn-secondary btn-small" role="button" @click="reviewAppeal(report.id, 'REJECT')">驳回申诉</view>
+              <view class="handle-actions">
+                <view class="btn btn-primary btn-small" role="button" @click="reviewAppeal(row.report.id, 'APPROVE')">通过申诉</view>
+                <view class="btn btn-secondary btn-small" role="button" @click="reviewAppeal(row.report.id, 'REJECT')">驳回申诉</view>
               </view>
             </template>
           </view>

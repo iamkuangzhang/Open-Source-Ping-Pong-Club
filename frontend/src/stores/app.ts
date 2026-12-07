@@ -1049,10 +1049,8 @@ export const useAppStore = defineStore('app', {
       try {
         await api.put(`/admin/forum/reports/${reportId}/appeal`, { action, note: note.trim() })
         this.success = action === 'APPROVE' ? '申诉已通过，内容已恢复' : '申诉已驳回'
-        notifyRefresh('forum-reports', { id: reportId })
-        notifyRefresh('forum-posts', {})
-        await this.loadForumReports(this.forumReportsFilter, this.forumReportsPage)
-        await this.loadForumReportSummary()
+        notifyRefresh('forum-reports', { id: reportId, source: 'admin-review' })
+        notifyRefresh('forum-posts', { source: 'admin-review' })
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
@@ -1102,10 +1100,8 @@ export const useAppStore = defineStore('app', {
       try {
         await api.put(`/admin/forum/reports/${reportId}`, { action, note: note.trim() })
         this.success = action === 'HIDE' ? '已隐藏该内容，公开页面不再展示' : '已驳回该举报'
-        notifyRefresh('forum-reports', { id: reportId })
-        notifyRefresh('forum-posts', {})
-        await this.loadForumReports(this.forumReportsFilter, this.forumReportsPage)
-        await this.loadForumReportSummary()
+        notifyRefresh('forum-reports', { id: reportId, source: 'admin-review' })
+        notifyRefresh('forum-posts', { source: 'admin-review' })
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
