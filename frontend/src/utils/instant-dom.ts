@@ -82,11 +82,11 @@ export function syncReportPanelDom(reportId: string, expanded: boolean) {
  * 内容治理筛选标签：点击后立即对齐 active 样式（H5 下响应式 class 不重绘）。
  * 只切换 class，不改 DOM 结构，避免破坏虚拟节点对应关系导致后续点击失效。
  */
-export function syncFilterTabsDom(status: string) {
+export function syncFilterTabsDom(status: string, selector = '[data-filter-key]') {
   // #ifdef H5
   if (typeof document === 'undefined') return
-  document.querySelectorAll('[data-filter-key]').forEach((node) => {
-    const key = node.getAttribute('data-filter-key') || ''
+  document.querySelectorAll(selector).forEach((node) => {
+    const key = node.getAttribute('data-filter-key') || node.getAttribute('data-play-filter-key') || ''
     node.classList.toggle('active', key === status)
   })
   // #endif

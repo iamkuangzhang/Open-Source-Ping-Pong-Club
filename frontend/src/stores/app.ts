@@ -878,6 +878,7 @@ export const useAppStore = defineStore('app', {
           eventTime: nowIso(4 * 60 * 60_000)
         })
         await this.loadPlayPosts().catch(() => undefined)
+        notifyRefresh('play-list', { source: 'create' })
       }, '约球已发布')
     },
     async joinPlayPost(id: string) {

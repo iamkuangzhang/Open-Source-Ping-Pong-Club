@@ -11,18 +11,25 @@ import LoadingState from '../../components/LoadingState.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import { formatDate, go, playLevel } from '../../utils/ui'
-import { syncPlayCardDom } from '../../utils/instant-dom'
+import { syncFilterTabsDom, syncPlayCardDom } from '../../utils/instant-dom'
+import { watchRefresh } from '../../utils/live-refresh'
 
 const store = useAppStore()
 const filter = ref<'ALL' | 'OPEN' | 'FULL'>('ALL')
 const filters = [['ALL', '全部'], ['OPEN', '可加入'], ['FULL', '已满']] as const
+const listVersion = ref(0)
 const isFull = (item: Post) => Boolean(item.max_participants && Number(item.participant_count || 0) >= item.max_participants)
 const isClosed = (item: Post) => ['CANCELLED', 'ENDED', 'CLOSED'].includes(item.status || '')
 const isJoined = (item: Post) => Boolean(Number(item.joined) > 0)
-const visible = computed(() => store.playPosts.filter((item) => filter.value === 'ALL' || (filter.value === 'FULL' ? isFull(item) : !isFull(item) && !isClosed(item))))
+// H5 下直接遍历 computed 无法随 store 变化重建已渲染节点：改用独立数组整体替换驱动 v-for。
+const rows = ref<Post[]>([])
+function rebuildRows() {
+  rows.value = store.playPosts.filter((item) => filter.value === 'ALL' || (filter.value === 'FULL' ? isFull(item) : !isFull(item) && !isClosed(item)))
+    .map(item => ({ ...item }))
+}
 const filterHint = computed(() => filter.value === 'FULL'
-  ? `${visible.value.length} 场已满`
-  : filter.value === 'OPEN' ? `${visible.value.length} 场可加入` : `${visible.value.length} 场约球`)
+  ? `${rows.value.length} 场已满`
+  : filter.value === 'OPEN' ? `${rows.value.length} 场可加入` : `${rows.value.length} 场约球`)
 
 let initialized = false
 // H5 已渲染节点不会总随响应式状态重绘，这里在每次状态变更后直接对齐卡片视觉状态。
@@ -40,25 +47,41 @@ function syncPlayChange(payload: { id: string; joined: boolean }) {
   store.playPosts = store.playPosts.map(item => item.id === payload.id
     ? { ...item, joined: payload.joined ? 1 : 0 }
     : item)
+  rebuildRows()
   syncAllCards()
+}
+// H5 已渲染节点不总随响应式变化重绘：刷新数据时递增版本号强制重建列表容器，
+// 使新发布的约球、筛选切换后的结果即时反映到界面。
+function refreshList() {
+  if (!initialized) return
+  // 必须等数据落地后再递增版本号重建容器，否则会用旧数据渲染。
+  store.loadPlayPosts(true).then(() => {
+    rebuildRows()
+    syncAllCards()
+    listVersion.value++
+  }).catch(() => undefined)
 }
 onMounted(async () => {
   uni.$on('play-posts:changed', syncPlayChange)
   await store.bootstrap()
   initialized = true
+  rebuildRows()
 })
-onUnmounted(() => uni.$off('play-posts:changed', syncPlayChange))
+// 发布约球后广播信号，订阅后按版本号重建列表，使新卡片即时入列。
+const stopPlayListRefresh = watchRefresh('play-list', () => {
+  refreshList()
+})
+onUnmounted(() => {
+  uni.$off('play-posts:changed', syncPlayChange)
+  stopPlayListRefresh()
+})
 onShow(() => {
-  // 从详情页返回时以服务端状态刷新人数与加入状态，避免列表停留在旧数据。
-  if (initialized) {
-    store.loadPlayPosts(true).then(syncAllCards).catch(() => undefined)
-  }
+  // 从详情页/创建页返回时以服务端状态刷新并重建列表。
+  refreshList()
 })
 // H5 浏览器后退可能由浏览器恢复页面而不触发框架 onShow，需要额外监听。
 const refreshOnHistoryReturn = () => {
-  if (initialized) {
-    store.loadPlayPosts(true).then(syncAllCards).catch(() => undefined)
-  }
+  refreshList()
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', refreshOnHistoryReturn)
@@ -72,11 +95,17 @@ onUnmounted(() => {
 })
 function selectFilter(value: 'ALL' | 'OPEN' | 'FULL') {
   filter.value = value
+  // H5 下响应式 class 不重绘，直接切换 active 样式，保证选中即时加粗+下划线。
+  syncFilterTabsDom(value, '[data-play-filter-key]')
+  // 同时重建数组与容器，使筛选结果即时反映（否则 hint 变了但卡片不重绘）。
+  rebuildRows()
+  listVersion.value++
 }
 async function join(id: string) {
   if (!store.signedIn) return go('/pages/auth/login')
   try {
     await store.joinPlayPost(id)
+    rebuildRows()
     syncAllCards()
   } catch { /* Store renders feedback. */ }
 }
@@ -86,17 +115,17 @@ async function join(id: string) {
   <view class="app-shell play-home">
     <AppHeader title="约球" subtitle="找人打一场球" />
     <view class="segment" role="tablist">
-      <button v-for="item in filters" :key="item[0]" type="button" :aria-selected="filter === item[0]" :class="['segment-item', { active: filter === item[0] }]" @click="selectFilter(item[0])">{{ item[1] }}</button>
+      <view v-for="item in filters" :key="item[0]" role="button" :aria-selected="filter === item[0]" :data-play-filter-key="item[0]" :class="['segment-item', { active: filter === item[0] }]" @click="selectFilter(item[0])">{{ item[1] }}</view>
     </view>
 
     <view class="section play-section">
       <SectionHeader title="近期约球" :subtitle="filterHint" />
-      <view class="section-content play-list">
+      <view :key="listVersion" class="section-content play-list">
         <LoadingState v-if="store.playPostsStatus === 'loading'" variant="list" text="正在加载约球" :rows="3" />
         <ErrorState v-else-if="store.playPostsStatus === 'error'" title="暂时无法加载约球" description="请稍后重试，创建入口仍可使用" @retry="store.loadPlayPosts()" />
-        <EmptyState v-else-if="!visible.length" :title="filter === 'FULL' ? '暂无已满约球' : filter === 'OPEN' ? '暂无可加入约球' : '暂无约球'" :description="filter === 'ALL' ? '点击右下角发起一场练球' : '切换上方筛选查看其他约球'" />
+        <EmptyState v-else-if="!rows.length" :title="filter === 'FULL' ? '暂无已满约球' : filter === 'OPEN' ? '暂无可加入约球' : '暂无约球'" :description="filter === 'ALL' ? '点击右下角发起一场练球' : '切换上方筛选查看其他约球'" />
         <template v-else>
-          <view v-for="item in visible" :key="item.id" :data-play-id="item.id" class="play-card">
+          <view v-for="item in rows" :key="item.id" :data-play-id="item.id" class="play-card">
             <view class="play-head card-link" @click="go('/pages/play/detail', { id: item.id })"><text class="play-title">{{ item.title }}</text><StatusBadge v-show="isJoined(item) || isFull(item) || isClosed(item)" :status="isJoined(item) ? 'ACTIVE' : isFull(item) ? 'SOLD' : item.status" :label="isJoined(item) ? '已加入' : isFull(item) ? '已满' : undefined" /></view>
             <view class="play-meta card-link" @click="go('/pages/play/detail', { id: item.id })"><AppIcon name="calendar" size="sm" muted /><text>{{ formatDate(item.event_time) }}</text></view>
             <view class="play-meta card-link" @click="go('/pages/play/detail', { id: item.id })"><AppIcon name="location" size="sm" muted /><text>{{ item.location || '地点待定' }}</text></view>
