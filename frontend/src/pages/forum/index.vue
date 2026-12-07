@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import { watchRefresh } from '../../utils/live-refresh'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import LoadingState from '../../components/LoadingState.vue'
@@ -14,6 +15,7 @@ const forum = useForumStore()
 const store = useAppStore()
 const tabs = computed(() => ['', ...FORUM_CATEGORIES])
 const loadedOnce = ref(false)
+const listRevision = ref(0)
 
 const summaryOf = (content: string) => (content || '').replace(/\s+/g, ' ').slice(0, 80)
 const authorOf = (id?: string) => id ? `球友 ${id.slice(0, 5)}` : '匿名球友'
@@ -25,9 +27,17 @@ async function load(category = forum.category) {
   } catch { /* 页面内的错误态已经呈现失败原因 */ }
 }
 
+// 与二手板块一致：变更事件到达后重新拉取并提升版本号，强制重建列表 DOM。
+const stopRefresh = watchRefresh('forum-posts', () => {
+  listRevision.value++
+  load().catch(() => undefined)
+})
+onUnmounted(() => stopRefresh())
+
 onLoad(() => load())
 onShow(() => {
   if (!loadedOnce.value) { loadedOnce.value = true; return }
+  listRevision.value++
   load().catch(() => undefined)
 })
 
@@ -54,7 +64,7 @@ function open(id: string) {
 
     <text class="list-caption">{{ countText }}</text>
 
-    <view class="forum-list">
+    <view :key="`forum-list-${listRevision}`" class="forum-list">
       <LoadingState v-if="forum.listStatus === 'loading'" variant="list" text="正在加载帖子" :rows="3" />
       <ErrorState v-else-if="forum.listStatus === 'error'" title="暂时无法加载帖子" description="请核对网络后重试，其他板块内容不受影响" @retry="load()" />
       <EmptyState v-else-if="forum.listStatus === 'empty'" :title="forum.emptyHint" description="成为第一个在这里发声的球友" action="去发帖" @action="compose" />

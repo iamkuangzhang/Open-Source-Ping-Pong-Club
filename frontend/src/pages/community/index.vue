@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useAppStore } from '../../stores/app'
+import { watchRefresh } from '../../utils/live-refresh'
 import { apiAsset } from '../../services/api'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
@@ -18,6 +19,7 @@ type CommunityTab = 'ANNOUNCEMENT' | 'FORUM' | 'MARKET'
 const tab = ref<CommunityTab>('ANNOUNCEMENT')
 const brokenMarketImages = ref<Set<string>>(new Set())
 const marketRevision = ref(0)
+const forumRevision = ref(0)
 const marketDescription = (content?: string) => (content || '器材详情以发布者说明为准').split(/[\n·]/)[0]
 const marketPrice = (price?: string) => price ? (price.startsWith('¥') ? price : `¥${price}`) : '价格面议'
 const sold = (status?: string) => status === 'SOLD'
@@ -37,16 +39,32 @@ function syncMarketChange(payload: { id: string; status: string }) {
   }
   marketRevision.value++
 }
+const stopForumRefresh = watchRefresh(['forum-posts', 'forum-reports'], () => {
+  forumRevision.value++
+  loadCurrentTab().catch(() => undefined)
+})
+function loadCurrentTab() {
+  if (tab.value === 'FORUM') return store.loadForumPosts().catch(() => undefined)
+  if (tab.value === 'MARKET') return store.loadMarketPosts().catch(() => undefined)
+  return Promise.resolve()
+}
 onMounted(async () => {
   uni.$on('market-posts:changed', syncMarketChange)
   await store.bootstrap()
   initialized = true
 })
-onUnmounted(() => uni.$off('market-posts:changed', syncMarketChange))
+onUnmounted(() => {
+  uni.$off('market-posts:changed', syncMarketChange)
+  stopForumRefresh()
+})
 onShow(() => {
-  if (initialized && tab.value === 'MARKET') {
+  if (!initialized) return
+  if (tab.value === 'MARKET') {
     marketRevision.value++
     store.loadMarketPosts().catch(() => undefined)
+  } else if (tab.value === 'FORUM') {
+    forumRevision.value++
+    store.loadForumPosts().catch(() => undefined)
   }
 })
 
@@ -99,7 +117,7 @@ function createContent() {
 
       <template v-else-if="tab === 'FORUM'">
         <EmptyState v-if="!store.forumPosts.length" title="暂无帖子" description="球友发布的新帖会显示在这里" icon="community" />
-        <view v-else class="announcement-feed">
+        <view v-else :key="`forum-feed-${forumRevision}`" class="announcement-feed">
           <view v-for="item in store.forumPosts" :key="item.id" class="feed-row" @click="go('/pages/community/post-detail', { id: item.id })">
             <view class="feed-copy">
               <text class="feed-title">{{ item.title }}</text>

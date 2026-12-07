@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api, type ApiError } from '../services/api'
+import { notifyRefresh } from '../utils/live-refresh'
 
 export type ForumPost = {
   id: string
@@ -166,6 +167,7 @@ export const useForumStore = defineStore('forum', {
           content: payload.content.trim()
         })
         this.success = '帖子已发布'
+        notifyRefresh('forum-posts', { id: created?.id })
         return created?.id || ''
       } catch (error) {
         this.error = forumMessageOf(error)
@@ -184,6 +186,7 @@ export const useForumStore = defineStore('forum', {
           content: payload.content.trim()
         })
         this.success = '帖子已更新'
+        notifyRefresh('forum-posts', { id })
         if (this.detail?.id === id) await this.loadPost(id).catch(() => undefined)
       } catch (error) {
         this.error = forumMessageOf(error)
@@ -200,6 +203,7 @@ export const useForumStore = defineStore('forum', {
         this.posts = this.posts.filter((item) => item.id !== id)
         if (this.total > 0) this.total -= 1
         this.success = '帖子已删除'
+        notifyRefresh('forum-posts', { id })
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
@@ -214,6 +218,7 @@ export const useForumStore = defineStore('forum', {
         await api.post(`/forum/posts/${postId}/comments`, { content: content.trim() })
         await this.loadComments(postId, 1, false).catch(() => undefined)
         this.success = '评论已发布'
+        notifyRefresh('forum-posts', { id: postId })
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
@@ -230,6 +235,7 @@ export const useForumStore = defineStore('forum', {
         this.commentsTotal = Math.max(0, this.commentsTotal - 1)
         if (!this.comments.length) this.commentsStatus = 'empty'
         this.success = '评论已删除'
+        notifyRefresh('forum-posts', { id: postId })
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error
@@ -243,6 +249,8 @@ export const useForumStore = defineStore('forum', {
       try {
         const created = await api.post<{ id: string }>(`/forum/posts/${postId}/reports`, { reason: reason.trim() })
         this.success = '举报已提交，处理结果可在通知中查看'
+        notifyRefresh('forum-reports', { id: created?.id, postId })
+        notifyRefresh('forum-posts', { id: postId })
         return created?.id || ''
       } catch (error) {
         this.error = forumMessageOf(error)

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api, apiConfig, type ApiError } from '../services/api'
+import { notifyRefresh } from '../utils/live-refresh'
 
 export type User = {
   id: string
@@ -1022,6 +1023,8 @@ export const useAppStore = defineStore('app', {
       try {
         const created = await api.post<{ id: string }>(`/forum/posts/${postId}/reports`, { reason: reason.trim() })
         this.forumReport = await api.get<ForumReport>(`/forum/reports/${created.id}`)
+        notifyRefresh('forum-reports', { id: created.id, postId })
+        notifyRefresh('forum-posts', { id: postId })
         this.success = '举报已提交，可在本页查看处理状态'
       } catch (error) {
         this.error = forumMessageOf(error)
@@ -1046,6 +1049,8 @@ export const useAppStore = defineStore('app', {
       try {
         await api.put(`/admin/forum/reports/${reportId}/appeal`, { action, note: note.trim() })
         this.success = action === 'APPROVE' ? '申诉已通过，内容已恢复' : '申诉已驳回'
+        notifyRefresh('forum-reports', { id: reportId })
+        notifyRefresh('forum-posts', {})
         await this.loadForumReports(this.forumReportsFilter, this.forumReportsPage)
         await this.loadForumReportSummary()
       } catch (error) {
@@ -1097,6 +1102,8 @@ export const useAppStore = defineStore('app', {
       try {
         await api.put(`/admin/forum/reports/${reportId}`, { action, note: note.trim() })
         this.success = action === 'HIDE' ? '已隐藏该内容，公开页面不再展示' : '已驳回该举报'
+        notifyRefresh('forum-reports', { id: reportId })
+        notifyRefresh('forum-posts', {})
         await this.loadForumReports(this.forumReportsFilter, this.forumReportsPage)
         await this.loadForumReportSummary()
       } catch (error) {

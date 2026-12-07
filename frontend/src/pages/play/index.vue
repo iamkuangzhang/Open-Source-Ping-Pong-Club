@@ -84,13 +84,13 @@ async function join(id: string) {
         <ErrorState v-else-if="store.playPostsStatus === 'error'" title="暂时无法加载约球" description="请稍后重试，创建入口仍可使用" @retry="store.loadPlayPosts()" />
         <EmptyState v-else-if="!visible.length" :title="filter === 'FULL' ? '暂无已满约球' : filter === 'OPEN' ? '暂无可加入约球' : '暂无约球'" :description="filter === 'ALL' ? '点击右下角发起一场练球' : '切换上方筛选查看其他约球'" />
         <template v-else>
-          <view v-for="item in visible" :key="`${item.id}-${item.joined}-${item.participant_count}`" class="play-card">
-            <view class="play-head card-link" @click="go('/pages/play/detail', { id: item.id })"><text class="play-title">{{ item.title }}</text><StatusBadge v-if="isJoined(item) || isFull(item) || isClosed(item)" :key="`badge-${item.id}-${isJoined(item)}-${isFull(item)}`" :status="isJoined(item) ? 'ACTIVE' : isFull(item) ? 'SOLD' : item.status" :label="isJoined(item) ? '已加入' : isFull(item) ? '已满' : undefined" /></view>
+          <view v-for="item in visible" :key="item.id" class="play-card">
+            <view class="play-head card-link" @click="go('/pages/play/detail', { id: item.id })"><text class="play-title">{{ item.title }}</text><StatusBadge v-if="isJoined(item) || isFull(item) || isClosed(item)" :status="isJoined(item) ? 'ACTIVE' : isFull(item) ? 'SOLD' : item.status" :label="isJoined(item) ? '已加入' : isFull(item) ? '已满' : undefined" /></view>
             <view class="play-meta card-link" @click="go('/pages/play/detail', { id: item.id })"><AppIcon name="calendar" size="sm" muted /><text>{{ formatDate(item.event_time) }}</text></view>
             <view class="play-meta card-link" @click="go('/pages/play/detail', { id: item.id })"><AppIcon name="location" size="sm" muted /><text>{{ item.location || '地点待定' }}</text></view>
             <view class="play-bottom">
               <view class="play-info card-link" @click="go('/pages/play/detail', { id: item.id })"><text class="level">{{ playLevel(item) }}</text><view class="count"><AppIcon name="people" size="sm" muted /><text>{{ item.participant_count || 0 }} / {{ item.max_participants || '—' }} 人</text></view></view>
-              <button v-if="!isJoined(item) && !isFull(item) && !isClosed(item)" :key="`join-${item.id}-${item.joined}`" class="btn btn-primary btn-small" @click.stop="join(item.id)">加入</button>
+              <view v-if="!isJoined(item) && !isFull(item) && !isClosed(item)" class="btn btn-primary btn-small" role="button" @click.stop="join(item.id)">加入</view>
               <view v-else class="detail-link"><text>查看详情</text><AppIcon name="chevron-right" size="sm" /></view>
             </view>
           </view>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { computed, onUnmounted, reactive, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { watchRefresh } from '../../utils/live-refresh'
 import AppHeader from '../../components/AppHeader.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
@@ -30,9 +31,21 @@ const statusLabel = (status?: string) => ({ PENDING: '待处理', HIDDEN: '已�
 const postStatusLabel = (status?: string) => ({ PUBLISHED: '公开中', HIDDEN: '已隐藏', DELETED: '已删除' } as Record<string, string>)[status || ''] || '未知'
 const activeFilter = computed(() => store.forumReportsFilter)
 
+let adminReady = false
 onLoad(async () => {
   store.initApi()
   await refresh('PENDING', 1)
+  adminReady = true
+})
+
+// 普通用户提交举报或管理端处理后即时同步队列，跨标签页通过 localStorage 信号到达。
+const stopRefresh = watchRefresh('forum-reports', () => {
+  if (adminReady) refresh().catch(() => undefined)
+}, { onFocus: () => { if (adminReady) refresh().catch(() => undefined) } })
+onUnmounted(() => stopRefresh())
+
+onShow(() => {
+  if (adminReady) refresh().catch(() => undefined)
 })
 
 async function refresh(status: ForumReportStatus = store.forumReportsFilter, page = store.forumReportsPage) {

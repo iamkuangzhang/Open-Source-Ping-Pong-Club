@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import { watchRefresh } from '../../utils/live-refresh'
 import AppHeader from '../../components/AppHeader.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -17,6 +18,7 @@ const draft = ref('')
 const reporting = ref(false)
 const reason = ref('')
 const visited = ref(false)
+const detailRevision = ref(0)
 
 const detail = computed(() => forum.detail)
 const isAuthor = computed(() => Boolean(store.me?.id && detail.value?.author_user_id === store.me?.id))
@@ -36,6 +38,14 @@ async function load() {
   if (forum.detailStatus === 'success') await forum.loadComments(id.value, 1, false).catch(() => undefined)
 }
 
+// 管理端处理举报或跨标签页数据变化后，举报状态面板与评论即时刷新。
+const stopRefresh = watchRefresh(['forum-reports', 'forum-posts'], () => {
+  if (!id.value) return
+  detailRevision.value++
+  load()
+})
+onUnmounted(() => stopRefresh())
+
 onLoad((query) => {
   id.value = String(query?.id || '')
   load()
@@ -43,7 +53,10 @@ onLoad((query) => {
 
 onShow(() => {
   if (!visited.value) { visited.value = true; return }
-  if (id.value) load()
+  if (id.value) {
+    detailRevision.value++
+    load()
+  }
 })
 
 async function submitComment() {
@@ -141,12 +154,12 @@ async function submitReport() {
         </view>
       </view>
 
-      <ReportStatusPanel :report="store.forumReport" :label="reportLabel" :post-id="id" />
+      <ReportStatusPanel :key="`report-state-${detailRevision}`" :report="store.forumReport" :label="reportLabel" :post-id="id" />
 
       <view v-if="forum.success" class="notice notice-success">{{ forum.success }}</view>
       <view v-if="forum.error" class="notice notice-error">{{ forum.error }}</view>
 
-      <view class="comment-section">
+      <view :key="`comments-${detailRevision}`" class="comment-section">
         <view class="comment-head"><text class="section-title">评论</text><text class="muted">{{ forum.commentsTotal }} 条</text></view>
         <LoadingState v-if="forum.commentsStatus === 'loading'" text="正在加载评论" />
         <ErrorState v-else-if="forum.commentsStatus === 'error'" title="暂时无法加载评论" @retry="forum.loadComments(id, 1, false)" />
