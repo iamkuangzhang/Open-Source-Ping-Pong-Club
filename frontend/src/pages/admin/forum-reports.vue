@@ -2,7 +2,7 @@
 import { computed, onUnmounted, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { watchRefresh } from '../../utils/live-refresh'
-import { removeReportCardDom, syncReportPanelDom } from '../../utils/instant-dom'
+import { removeReportCardDom, syncFilterTabsDom, syncReportPanelDom } from '../../utils/instant-dom'
 import type { ForumReport } from '../../stores/app'
 import AppHeader from '../../components/AppHeader.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -25,6 +25,8 @@ const notes = reactive<Record<string, string>>({})
 // 通过整体替换 rows 来保证交互状态即时反映到界面。
 type Row = { report: ForumReport; expanded: boolean; submitting: boolean }
 const rows = ref<Row[]>([])
+// 数据刷新后递增，强制列表容器整体重建：H5 已渲染节点不会自动插入新增举报卡片。
+const listVersion = ref(0)
 const expandedId = ref('')
 const submittingId = ref('')
 function rebuildRows() {
@@ -80,10 +82,15 @@ async function refresh(status: ForumReportStatus = store.forumReportsFilter, pag
     store.loadForumReportSummary()
   ])
   rebuildRows()
+  // 列表整体重建：既驱动 v-for 更新，也让导航 active 样式立即反映当前筛选态。
+  listVersion.value++
+  syncFilterTabsDom(store.forumReportsFilter)
   paintModeration()
 }
 
 async function switchFilter(status: ForumReportStatus) {
+  // 先即时切换导航高亮，避免接口返回前用户误以为点击无效。
+  syncFilterTabsDom(status)
   await refresh(status, 1)
 }
 
@@ -197,6 +204,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
         <view
           v-for="item in filters"
           :key="item.key"
+          :data-filter-key="item.key"
           role="button"
           :class="['segment-item', { active: activeFilter === item.key }]"
           @click="switchFilter(item.key)"
@@ -219,7 +227,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
         :description="activeFilter === 'PENDING' ? '球友提交的新举报会进入这里' : '切换到其他状态可查看历史处理记录'"
       />
 
-      <view v-else class="report-list">
+      <view v-else :key="listVersion" class="report-list">
         <view
           v-for="row in rows"
           :key="row.report.id"
