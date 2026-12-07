@@ -229,10 +229,14 @@ async function report() {
 .report-note { color: #4c5853; font-size: .75rem; line-height: 1.5; }
 .comment-composer {
   position: fixed;
-  right: 0;
+  right: auto;
   bottom: 0;
-  left: 0;
+  left: 50%;
   z-index: 25;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 30rem;
+  transform: translateX(-50%);
   display: flex;
   align-items: flex-end;
   gap: .6rem;

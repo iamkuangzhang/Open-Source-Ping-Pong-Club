@@ -13,7 +13,7 @@ import { formatDate, go } from '../../utils/ui'
 const store = useAppStore()
 const filters: Array<{ key: ForumReportStatus; label: string }> = [
   { key: 'PENDING', label: '待处理' },
-  { key: 'HIDDEN', label: '已隐藏' },
+  { key: 'HIDDEN', label: '已隐藏内容' },
   { key: 'DISMISSED', label: '已驳回' }
 ]
 const notes = reactive<Record<string, string>>({})
@@ -168,7 +168,11 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
       />
 
       <view v-else class="report-list">
-        <view v-for="report in store.forumReports" :key="report.id" class="report-card">
+        <view
+          v-for="report in store.forumReports"
+          :key="`${report.id}-${activeFilter}-${expandedId === report.id}-${submittingId === report.id}`"
+          class="report-card"
+        >
           <view class="report-top">
             <StatusBadge :status="report.status" :label="statusLabel(report.status)" />
             <text class="report-time">{{ formatDate(report.created_at) }}</text>
@@ -186,7 +190,12 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
           </view>
 
           <template v-if="report.status === 'PENDING'">
-            <button v-if="expandedId !== report.id" class="btn btn-secondary btn-block handle" @click="toggle(report.id)">处理这条举报</button>
+            <button
+              v-if="expandedId !== report.id"
+              :key="`handle-${report.id}-${activeFilter}`"
+              class="btn btn-secondary btn-block handle"
+              @click="toggle(report.id)"
+            >处理这条举报</button>
             <view v-else class="handle-panel">
               <textarea
                 v-model="notes[report.id]"
