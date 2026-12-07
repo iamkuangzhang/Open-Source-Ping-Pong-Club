@@ -20,6 +20,8 @@ const notes = reactive<Record<string, string>>({})
 const expandedId = ref('')
 const submittingId = ref('')
 const listRevision = ref(0)
+const actionRevision = ref(0)
+const canReview = (report: { id: string }) => Boolean((notes[report.id] || '').trim()) && submittingId.value !== report.id
 
 const denied = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'FORBIDDEN')
 const loginRequired = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'UNAUTHORIZED')
@@ -209,24 +211,15 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
               <textarea
                 v-model="notes[report.id]"
                 class="textarea handle-note"
+                @input="actionRevision++"
                 placeholder="填写处理说明，例如：已核实为广告内容，予以隐藏"
                 :maxlength="500"
                 auto-height
               />
               <text class="form-hint">处理说明必填，会随处理动作写入审计日志。</text>
-              <view class="handle-actions">
-                <view
-                  class="btn btn-danger btn-small"
-                  :class="{ 'is-disabled': submittingId === report.id || !(notes[report.id] || '').trim() }"
-                  role="button"
-                  @click="review(report.id, 'HIDE')"
-                >隐藏内容</view>
-                <view
-                  class="btn btn-secondary btn-small"
-                  :class="{ 'is-disabled': submittingId === report.id || !(notes[report.id] || '').trim() }"
-                  role="button"
-                  @click="review(report.id, 'DISMISS')"
-                >驳回举报</view>
+              <view :key="`actions-${report.id}-${actionRevision}`" class="handle-actions">
+                <view class="btn btn-danger btn-small" role="button" @click="review(report.id, 'HIDE')">隐藏内容</view>
+                <view class="btn btn-secondary btn-small" role="button" @click="review(report.id, 'DISMISS')">驳回举报</view>
                 <view class="btn btn-text btn-small" role="button" @click="expandedId = ''">取消</view>
               </view>
             </view>
@@ -244,13 +237,14 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
               <textarea
                 v-model="notes[`${report.id}-appeal`]"
                 class="textarea handle-note"
+                @input="actionRevision++"
                 placeholder="填写申诉处理说明"
                 :maxlength="500"
                 auto-height
               />
-              <view class="handle-actions">
-                <view class="btn btn-primary btn-small" :class="{ 'is-disabled': submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim() }" role="button" @click="reviewAppeal(report.id, 'APPROVE')">通过申诉</view>
-                <view class="btn btn-secondary btn-small" :class="{ 'is-disabled': submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim() }" role="button" @click="reviewAppeal(report.id, 'REJECT')">驳回申诉</view>
+              <view :key="`actions-${report.id}-${actionRevision}`" class="handle-actions">
+                <view class="btn btn-primary btn-small" role="button" @click="reviewAppeal(report.id, 'APPROVE')">通过申诉</view>
+                <view class="btn btn-secondary btn-small" role="button" @click="reviewAppeal(report.id, 'REJECT')">驳回申诉</view>
               </view>
             </template>
           </view>

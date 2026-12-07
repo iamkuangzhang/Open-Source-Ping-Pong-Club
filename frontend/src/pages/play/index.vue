@@ -24,10 +24,12 @@ const filterHint = computed(() => filter.value === 'FULL'
   : filter.value === 'OPEN' ? `${visible.value.length} 场可加入` : `${visible.value.length} 场约球`)
 
 let initialized = false
+const playRevision = ref(0)
 function syncPlayChange(payload: { id: string; joined: boolean }) {
   store.playPosts = store.playPosts.map(item => item.id === payload.id
     ? { ...item, joined: payload.joined ? 1 : 0 }
     : item)
+  playRevision.value++
 }
 onMounted(async () => {
   uni.$on('play-posts:changed', syncPlayChange)
@@ -37,11 +39,17 @@ onMounted(async () => {
 onUnmounted(() => uni.$off('play-posts:changed', syncPlayChange))
 onShow(() => {
   // 从详情页返回时以服务端状态刷新人数与加入状态，避免列表停留在旧数据。
-  if (initialized) store.loadPlayPosts(true).catch(() => undefined)
+  if (initialized) {
+    playRevision.value++
+    store.loadPlayPosts(true).catch(() => undefined)
+  }
 })
 // H5 浏览器后退可能由浏览器恢复页面而不触发框架 onShow，需要额外监听。
 const refreshOnHistoryReturn = () => {
-  if (initialized) store.loadPlayPosts(true).catch(() => undefined)
+  if (initialized) {
+    playRevision.value++
+    store.loadPlayPosts(true).catch(() => undefined)
+  }
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', refreshOnHistoryReturn)
@@ -71,7 +79,7 @@ async function join(id: string) {
 
     <view class="section play-section">
       <SectionHeader title="近期约球" :subtitle="filterHint" />
-      <view class="section-content play-list">
+      <view :key="`play-list-${playRevision}`" class="section-content play-list">
         <LoadingState v-if="store.playPostsStatus === 'loading'" variant="list" text="正在加载约球" :rows="3" />
         <ErrorState v-else-if="store.playPostsStatus === 'error'" title="暂时无法加载约球" description="请稍后重试，创建入口仍可使用" @retry="store.loadPlayPosts()" />
         <EmptyState v-else-if="!visible.length" :title="filter === 'FULL' ? '暂无已满约球' : filter === 'OPEN' ? '暂无可加入约球' : '暂无约球'" :description="filter === 'ALL' ? '点击右下角发起一场练球' : '切换上方筛选查看其他约球'" />

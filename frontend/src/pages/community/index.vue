@@ -17,6 +17,7 @@ const store = useAppStore()
 type CommunityTab = 'ANNOUNCEMENT' | 'FORUM' | 'MARKET'
 const tab = ref<CommunityTab>('ANNOUNCEMENT')
 const brokenMarketImages = ref<Set<string>>(new Set())
+const marketRevision = ref(0)
 const marketDescription = (content?: string) => (content || '器材详情以发布者说明为准').split(/[\n·]/)[0]
 const marketPrice = (price?: string) => price ? (price.startsWith('¥') ? price : `¥${price}`) : '价格面议'
 const sold = (status?: string) => status === 'SOLD'
@@ -31,9 +32,10 @@ let initialized = false
 function syncMarketChange(payload: { id: string; status: string }) {
   if (payload.status === 'DELETED') {
     store.marketPosts = store.marketPosts.filter(item => item.id !== payload.id)
-    return
+  } else {
+    store.marketPosts = store.marketPosts.map(item => item.id === payload.id ? { ...item, status: payload.status } : item)
   }
-  store.marketPosts = store.marketPosts.map(item => item.id === payload.id ? { ...item, status: payload.status } : item)
+  marketRevision.value++
 }
 onMounted(async () => {
   uni.$on('market-posts:changed', syncMarketChange)
@@ -42,7 +44,10 @@ onMounted(async () => {
 })
 onUnmounted(() => uni.$off('market-posts:changed', syncMarketChange))
 onShow(() => {
-  if (initialized && tab.value === 'MARKET') store.loadMarketPosts().catch(() => undefined)
+  if (initialized && tab.value === 'MARKET') {
+    marketRevision.value++
+    store.loadMarketPosts().catch(() => undefined)
+  }
 })
 
 function selectTab(next: CommunityTab) {
@@ -109,7 +114,7 @@ function createContent() {
 
       <template v-else>
         <EmptyState v-if="!store.marketPosts.length" title="暂无二手信息" description="有新的器材发布后会显示在这里" icon="market" />
-        <view v-else class="market-grid">
+        <view v-else :key="`market-grid-${marketRevision}`" class="market-grid">
           <view v-for="item in store.marketPosts" :key="item.id" :class="['market-card', { sold: sold(item.status) }]" @click="go('/pages/community/market-detail', { id: item.id })">
             <view class="market-image"><image v-if="hasMarketImage(item)" class="market-photo" :src="apiAsset(item.image_url)" mode="aspectFill" @error="markMarketImageBroken(item.id)" /><AppIcon v-else name="market" size="lg" muted /><StatusBadge v-if="sold(item.status)" class="sold-badge" status="SOLD" label="已售" /></view>
             <view class="market-body"><text class="market-title">{{ item.title }}</text><text class="price">{{ marketPrice(item.price) }}</text><text class="condition">{{ marketDescription(item.content) }}</text></view>
