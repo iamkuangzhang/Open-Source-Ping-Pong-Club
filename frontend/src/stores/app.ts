@@ -236,12 +236,51 @@ function forumMessageOf(error: unknown) {
   return messageOf(error)
 }
 
-function loadToken(name: string) {
+function readSession(name: string): string {
+  // #ifdef H5
+  try {
+    return sessionStorage.getItem(name) || ''
+  } catch {
+    return ''
+  }
+  // #endif
+  // #ifndef H5
   try {
     return String(uni.getStorageSync(name) || '')
   } catch {
     return ''
   }
+  // #endif
+}
+
+function writeSession(name: string, value: string) {
+  // #ifdef H5
+  try {
+    sessionStorage.setItem(name, value)
+  } catch {
+    // 隐私模式下 sessionStorage 不可用时保持内存态登录。
+  }
+  // #endif
+  // #ifndef H5
+  uni.setStorageSync(name, value)
+  // #endif
+}
+
+function removeSession(name: string) {
+  // #ifdef H5
+  try {
+    sessionStorage.removeItem(name)
+  } catch {
+    // 隐私模式下 sessionStorage 不可用时仅清除内存态。
+  }
+  // #endif
+  // #ifndef H5
+  uni.removeStorageSync(name)
+  // #endif
+}
+
+function loadToken(name: string) {
+  return readSession(name)
 }
 
 function loadStringList(name: string) {
@@ -360,8 +399,8 @@ export const useAppStore = defineStore('app', {
       this.refreshToken = refreshToken
       apiConfig.accessToken = accessToken
       apiConfig.refreshToken = refreshToken
-      uni.setStorageSync('accessToken', accessToken)
-      uni.setStorageSync('refreshToken', refreshToken)
+      writeSession('accessToken', accessToken)
+      writeSession('refreshToken', refreshToken)
     },
     logoutLocal() {
       this.accessToken = ''
@@ -395,8 +434,8 @@ export const useAppStore = defineStore('app', {
       this.ratingSummaryStatus = 'idle'
       apiConfig.accessToken = ''
       apiConfig.refreshToken = ''
-      uni.removeStorageSync('accessToken')
-      uni.removeStorageSync('refreshToken')
+      removeSession('accessToken')
+      removeSession('refreshToken')
     },
     async run<T>(task: () => Promise<T>, success = '') {
       this.loading = true

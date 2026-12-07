@@ -219,7 +219,13 @@ powershell -ExecutionPolicy Bypass -File scripts\run-phase0-local.ps1 -AdminPass
 
 不要把真实密码、Token 或 JWT Secret 写入 README、提交记录或 Git。
 
-## 7. 常见问题
+## 7. 多标签页演示
+
+H5 的登录令牌保存在 `sessionStorage`，每个浏览器标签页相互隔离。可以在标签页 A 登录普通用户、标签页 B 登录管理员，分别刷新后仍保持各自的账号和页面，不会互相跳转。
+
+首次使用此版本时，旧版 `localStorage` 中的登录状态不会自动迁移。请在每个标签页分别登录一次所需账号。
+
+## 8. 常见问题
 
 ### 端口已被占用
 
