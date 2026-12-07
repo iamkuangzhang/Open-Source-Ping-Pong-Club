@@ -251,6 +251,16 @@ Get-NetTCPConnection -LocalPort 8080,5176,5432,6379 -State Listen
 
 如果数据目录来自非正常关机，PostgreSQL 会自动做崩溃恢复，首次启动可能多等几秒。
 
+### 手机扫描成员二维码后打不开验证页
+
+二维码现在编码前端验证页地址。手机需要能访问运行 H5 的电脑，可在 `frontend/.env.local` 配置局域网地址：
+
+```text
+VITE_PUBLIC_BASE_URL=http://192.168.1.10:5176
+```
+
+然后通过该局域网地址打开 H5 并让手机连接同一网络。`127.0.0.1` 在手机浏览器中指向手机自身，不能访问电脑上的开发服务器。
+
 ### 前端 5176 打不开
 
 查看 `.localrun/logs/frontend.log` 与 `frontend-error.log`，确认 `frontend/node_modules` 已安装。
