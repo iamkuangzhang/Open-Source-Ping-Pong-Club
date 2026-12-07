@@ -175,6 +175,11 @@ export type ForumReport = {
   reviewed_by?: string
   reviewed_at?: string
   review_note?: string
+  appeal_status?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED'
+  appeal_reason?: string
+  appealed_at?: string
+  appeal_review_note?: string
+  appeal_reviewed_at?: string
   post_title?: string
   post_content?: string
   post_status?: string
@@ -223,6 +228,9 @@ function forumMessageOf(error: unknown) {
   const apiError = error as ApiError
   if (apiError.code === 'FORUM_REPORT_DUPLICATE') return '你已经举报过该帖子，处理结果会显示在这里'
   if (apiError.code === 'FORUM_REPORT_ALREADY_REVIEWED') return '该举报已被处理，请刷新列表'
+  if (apiError.code === 'FORUM_REPORT_NOT_REVIEWED') return '该举报尚未处理完成，暂不能申诉'
+  if (apiError.code === 'FORUM_APPEAL_DUPLICATE') return '该举报已提交申诉，请等待处理结果'
+  if (apiError.code === 'FORUM_APPEAL_NOT_PENDING') return '该申诉已处理'
   if (apiError.code === 'FORUM_POST_NOT_FOUND') return '帖子已被隐藏或删除'
   if (apiError.code === 'FORUM_COMMENT_NOT_FOUND') return '该评论已不存在'
   return messageOf(error)
@@ -851,6 +859,13 @@ export const useAppStore = defineStore('app', {
         await this.loadMarketPosts().catch(() => undefined)
       }, '已标记售出')
     },
+    async deleteMarketPost(id: string) {
+      await this.run(async () => {
+        await api.delete(`/market-posts/${id}`)
+        this.marketPosts = this.marketPosts.filter(item => item.id !== id)
+        uni.$emit('market-posts:changed', { id, status: 'DELETED' })
+      }, '二手信息已删除')
+    },
     async loadForumPosts(page = 1, append = false) {
       if (!append) this.forumPostsStatus = 'loading'
       try {
@@ -969,6 +984,31 @@ export const useAppStore = defineStore('app', {
         const created = await api.post<{ id: string }>(`/forum/posts/${postId}/reports`, { reason: reason.trim() })
         this.forumReport = await api.get<ForumReport>(`/forum/reports/${created.id}`)
         this.success = '举报已提交，可在本页查看处理状态'
+      } catch (error) {
+        this.error = forumMessageOf(error)
+        throw error
+      }
+    },
+    async appealForumReport(postId: string, reason: string) {
+      this.error = ''
+      this.success = ''
+      try {
+        await api.post(`/forum/posts/${postId}/reports/appeal`, { reason: reason.trim() })
+        await this.loadMyForumReport(postId)
+        this.success = '申诉已提交，管理员处理后会更新处理结果'
+      } catch (error) {
+        this.error = forumMessageOf(error)
+        throw error
+      }
+    },
+    async reviewForumAppeal(reportId: string, action: 'APPROVE' | 'REJECT', note: string) {
+      this.error = ''
+      this.success = ''
+      try {
+        await api.put(`/admin/forum/reports/${reportId}/appeal`, { action, note: note.trim() })
+        this.success = action === 'APPROVE' ? '申诉已通过，内容已恢复' : '申诉已驳回'
+        await this.loadForumReports(this.forumReportsFilter, this.forumReportsPage)
+        await this.loadForumReportSummary()
       } catch (error) {
         this.error = forumMessageOf(error)
         throw error

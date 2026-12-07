@@ -29,6 +29,7 @@ const serviceMenus: MenuItem[] = [
   { label: '设置', icon: 'settings', action: 'settings' }
 ]
 const adminMenus = [
+  { label: '管理员工作台', path: '/pages/admin/dashboard' },
   { label: '成员审核', path: '/pages/admin/membership-review' },
   { label: '赛事管理', path: '/pages/admin/index', section: 'competitions' },
   { label: '公告管理', path: '/pages/admin/index', section: 'announcements' },

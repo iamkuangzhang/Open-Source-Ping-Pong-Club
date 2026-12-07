@@ -33,6 +33,7 @@
     { "path": "pages/rating/leaderboard", "style": { "navigationStyle": "custom" } },
     { "path": "pages/rating/mine", "style": { "navigationStyle": "custom" } },
     { "path": "pages/profile/edit", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/admin/dashboard", "style": { "navigationStyle": "custom" } },
     { "path": "pages/admin/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/admin/membership-review", "style": { "navigationStyle": "custom" } },
     { "path": "pages/admin/forum-reports", "style": { "navigationStyle": "custom" } }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
 import QrCode from '../../components/QrCode.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -9,6 +9,12 @@ import { useAppStore } from '../../stores/app'
 const store = useAppStore()
 const seconds = ref(60)
 let timer: number | undefined
+const qrValue = computed(() => {
+  if (!store.qr?.token) return ''
+  const configuredBase = (import.meta.env.VITE_PUBLIC_BASE_URL as string | undefined)?.replace(/\/$/, '')
+  const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:5176')
+  return `${origin}/#/pages/membership/verify?token=${encodeURIComponent(store.qr.token)}`
+})
 async function refresh() { try { await store.generateQr(); seconds.value = store.qr?.expiresIn || 60 } catch { /* Store renders feedback. */ } }
 onMounted(async () => { await store.bootstrap(); await refresh(); timer = setInterval(() => { seconds.value = Math.max(0, seconds.value - 1); if (seconds.value === 0) refresh() }, 1000) as unknown as number })
 onBeforeUnmount(() => clearInterval(timer))
@@ -21,7 +27,7 @@ onBeforeUnmount(() => clearInterval(timer))
     <LoadingState v-if="store.loading && !store.qr" />
     <template v-else-if="store.qr">
       <view class="member-copy"><text class="member-name">{{ store.me?.realName || store.me?.nickname }}</text><StatusBadge label="正式成员" status="ACTIVE" /><text class="member-number">成员档案已认证</text></view>
-      <view class="qr-wrap"><QrCode :value="store.qr.token" /></view>
+      <view class="qr-wrap"><QrCode :value="qrValue" /></view>
       <text class="countdown">{{ String(Math.floor(seconds / 60)).padStart(2, '0') }}:{{ String(seconds % 60).padStart(2, '0') }} 后刷新</text>
       <text class="hint">向现场管理人员出示此动态身份码。请勿截图转发，身份码仅在 60 秒内有效。</text>
     </template>

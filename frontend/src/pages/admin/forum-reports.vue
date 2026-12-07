@@ -56,6 +56,28 @@ function toggle(reportId: string) {
   if (!notes[reportId]) notes[reportId] = ''
 }
 
+const appealLabel = (status?: string) => ({ PENDING: '待处理申诉', APPROVED: '申诉已通过', REJECTED: '申诉已驳回' } as Record<string, string>)[status || ''] || ''
+
+async function reviewAppeal(reportId: string, action: 'APPROVE' | 'REJECT') {
+  const noteKey = `${reportId}-appeal`
+  const note = (notes[noteKey] || '').trim()
+  if (!note) {
+    uni.showToast({ title: '请填写申诉处理说明', icon: 'none' })
+    return
+  }
+  submittingId.value = reportId
+  try {
+    await store.reviewForumAppeal(reportId, action, note)
+    notes[noteKey] = ''
+    expandedId.value = ''
+    uni.showToast({ title: action === 'APPROVE' ? '申诉已通过' : '申诉已驳回', icon: 'none' })
+  } catch {
+    // 错误由页面内的 store.error 展示
+  } finally {
+    submittingId.value = ''
+  }
+}
+
 async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
   const note = (notes[reportId] || '').trim()
   if (!note) {
@@ -193,6 +215,25 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
             <text class="caption">处理时间：{{ formatDate(report.reviewed_at) }} · 处理人 {{ store.userLabel(report.reviewed_by) }}</text>
             <text v-if="report.review_note" class="reviewed-note">{{ report.review_note }}</text>
           </view>
+
+          <view v-if="report.appeal_status && report.appeal_status !== 'NONE'" class="appeal-review">
+            <view class="report-top"><StatusBadge :status="report.appeal_status === 'PENDING' ? 'PENDING' : report.appeal_status" :label="appealLabel(report.appeal_status)" /><text class="report-time">{{ formatDate(report.appealed_at) }}</text></view>
+            <text v-if="report.appeal_reason" class="reviewed-note">申诉理由：{{ report.appeal_reason }}</text>
+            <text v-if="report.appeal_review_note" class="reviewed-note">申诉处理说明：{{ report.appeal_review_note }}</text>
+            <template v-if="report.appeal_status === 'PENDING'">
+              <textarea
+                v-model="notes[`${report.id}-appeal`]"
+                class="textarea handle-note"
+                placeholder="填写申诉处理说明"
+                :maxlength="500"
+                auto-height
+              />
+              <view class="handle-actions">
+                <button class="btn btn-primary btn-small" :disabled="submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim()" @click="reviewAppeal(report.id, 'APPROVE')">通过申诉</button>
+                <button class="btn btn-secondary btn-small" :disabled="submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim()" @click="reviewAppeal(report.id, 'REJECT')">驳回申诉</button>
+              </view>
+            </template>
+          </view>
         </view>
 
         <view v-if="store.forumReportsPages > 1" class="pager">
@@ -223,6 +264,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
 .handle-note { min-height: 4.5rem; }
 .handle-actions { display: flex; gap: .5rem; margin-top: .7rem; }
 .reviewed { margin-top: .85rem; padding-top: .75rem; border-top: 1px solid #eef1ef; }
+.appeal-review { margin-top: .75rem; padding: .7rem; background: #f5f7f5; border-radius: .6875rem; }
 .reviewed-note { display: block; margin-top: .35rem; color: #4c5853; font-size: .8125rem; line-height: 1.55; }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1rem; }
 .pager-info { color: #66706b; font-size: .8125rem; }

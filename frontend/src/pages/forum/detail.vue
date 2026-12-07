@@ -5,6 +5,7 @@ import AppHeader from '../../components/AppHeader.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
+import ReportStatusPanel from '../../components/ReportStatusPanel.vue'
 import { useForumStore } from '../../stores/forum'
 import { useAppStore } from '../../stores/app'
 import { back, formatDate, go } from '../../utils/ui'
@@ -21,9 +22,17 @@ const detail = computed(() => forum.detail)
 const isAuthor = computed(() => Boolean(store.me?.id && detail.value?.author_user_id === store.me?.id))
 const canModerateComment = (authorId: string) => store.me?.id === authorId || store.canManage
 const authorOf = (value?: string) => value ? `球友 ${value.slice(0, 5)}` : '匿名球友'
+const reportLabel = computed(() => {
+  const status = store.forumReport?.status
+  if (status === 'PENDING') return '待处理'
+  if (status === 'HIDDEN') return '已处理，内容已隐藏'
+  if (status === 'DISMISSED') return '已处理，举报未通过'
+  return ''
+})
 async function load() {
   forum.clearFeedback()
   await forum.loadPost(id.value).catch(() => undefined)
+  await store.loadMyForumReport(id.value)
   if (forum.detailStatus === 'success') await forum.loadComments(id.value, 1, false).catch(() => undefined)
 }
 
@@ -131,6 +140,8 @@ async function submitReport() {
           <button class="btn btn-primary btn-small" :disabled="forum.submitting" @click="submitReport">提交举报</button>
         </view>
       </view>
+
+      <ReportStatusPanel :report="store.forumReport" :label="reportLabel" :post-id="id" />
 
       <view v-if="forum.success" class="notice notice-success">{{ forum.success }}</view>
       <view v-if="forum.error" class="notice notice-error">{{ forum.error }}</view>

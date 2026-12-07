@@ -42,7 +42,7 @@ const shortcuts = computed(() => {
     { label: '成员卡', icon: 'member-qr', path: '/pages/membership/card' }
   ]
   return store.canManage
-    ? [...items, { label: '管理后台', icon: 'admin', path: '/pages/admin/index' }]
+    ? [...items, { label: '管理后台', icon: 'admin', path: '/pages/admin/dashboard' }]
     : items
 })
 </script>

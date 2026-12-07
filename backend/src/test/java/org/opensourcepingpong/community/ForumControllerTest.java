@@ -159,6 +159,43 @@ class ForumControllerTest {
     verify(jdbc, never()).update(contains("insert into audit_logs"), any(Object[].class));
   }
 
+  @Test
+  void reviewedReportCanBeAppealedOnce() {
+    UUID reportId = UUID.randomUUID();
+    when(jdbc.queryForList(contains("where post_id=? and reporter_user_id=? for update"), eq(postId), eq(userId)))
+        .thenReturn(List.of(Map.of("id", reportId, "status", "HIDDEN", "appeal_status", "NONE")));
+
+    forum.appeal(user, postId, new ForumController.AppealInput("内容被误判，申请复核"));
+
+    verify(jdbc).update(contains("appeal_status='PENDING'"), eq("内容被误判，申请复核"), eq(reportId));
+    verify(jdbc).update(contains("insert into audit_logs"), any(UUID.class), eq(userId),
+        eq("FORUM_REPORT_APPEAL"), eq("FORUM_REPORT"), eq(reportId), anyString());
+  }
+
+  @Test
+  void duplicateAppealIsRejected() {
+    UUID reportId = UUID.randomUUID();
+    when(jdbc.queryForList(contains("where post_id=? and reporter_user_id=? for update"), eq(postId), eq(userId)))
+        .thenReturn(List.of(Map.of("id", reportId, "status", "HIDDEN", "appeal_status", "PENDING")));
+
+    assertEquals("FORUM_APPEAL_DUPLICATE", assertThrows(BusinessException.class,
+        () -> forum.appeal(user, postId, new ForumController.AppealInput("再次申诉"))).code());
+  }
+
+  @Test
+  void approvedAppealRestoresHiddenPost() {
+    UUID reportId = UUID.randomUUID();
+    when(jdbc.queryForList(contains("select id, post_id, appeal_status, status"), eq(reportId)))
+        .thenReturn(List.of(Map.of("id", reportId, "post_id", postId, "appeal_status", "PENDING", "status", "HIDDEN")));
+
+    forum.reviewAppeal(user, reportId,
+        new ForumController.AppealReviewInput(ForumController.AppealAction.APPROVE, "复核后恢复"));
+
+    verify(authorization).require(userId, Permission.FORUM_MODERATE);
+    verify(jdbc).update(contains("set status='PUBLISHED'"), eq(postId));
+    verify(jdbc).update(contains("appeal_status='APPROVED'"), eq("复核后恢复"), eq(reportId));
+  }
+
   private void publishedPost(UUID author) {
     when(jdbc.queryForList(contains("status='PUBLISHED' for update"), eq(postId)))
         .thenReturn(List.of(Map.of("author_user_id", author)));

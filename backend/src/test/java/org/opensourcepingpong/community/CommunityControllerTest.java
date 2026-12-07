@@ -108,6 +108,31 @@ class CommunityControllerTest {
   }
 
   @Test
+  void marketPostOwnerCanDeleteSoldPost() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(anyString(), eq(post)))
+        .thenReturn(List.of(Map.of("author_user_id", user, "image_url", "/api/v1/public/images/" + UUID.randomUUID())));
+
+    controller.deleteMarket(principal, post);
+
+    verify(jdbc).update(startsWith("update community_posts set status='DELETED'"), eq(post));
+    verify(jdbc).update(startsWith("delete from post_image_files"), any(UUID.class));
+    verify(jdbc).update(startsWith("insert into audit_logs"), any(UUID.class), eq(user), eq("MARKET_POST_DELETE"), eq("MARKETPLACE"), eq(post), anyString());
+  }
+
+  @Test
+  void nonOwnerCannotDeleteMarketPostWithoutManagerPermission() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(anyString(), eq(post)))
+        .thenReturn(List.of(new HashMap<>(Map.of("author_user_id", UUID.randomUUID()))));
+    doThrow(new BusinessException(org.springframework.http.HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "denied"))
+        .when(authorization).require(user, Permission.FORUM_MODERATE);
+
+    assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class, () -> controller.deleteMarket(principal, post)).code());
+    verify(jdbc, never()).update(startsWith("update community_posts set status='DELETED'"), any(UUID.class));
+  }
+
+  @Test
   void readAllNotificationsMarksOnlyCurrentUserNotifications() {
     when(jdbc.update(startsWith("update notifications set read_at"), any(Timestamp.class), eq(user))).thenReturn(2);
 

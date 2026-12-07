@@ -15,7 +15,7 @@ async function submit() {
   }
   try {
     await store.login(form.account.trim(), form.password)
-    switchRoot('/pages/profile/index')
+    switchRoot(store.canManage ? '/pages/admin/dashboard' : '/pages/profile/index')
   } catch {
     // Store renders the API error in context.
   }

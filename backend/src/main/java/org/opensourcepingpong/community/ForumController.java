@@ -133,7 +133,8 @@ public class ForumController {
   ApiResponse<Map<String, Object>> reportStatus(@AuthenticationPrincipal AuthPrincipal principal,
       @PathVariable UUID reportId) {
     return ApiResponse.ok(one("""
-        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
+        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note,
+               appeal_status, appeal_reason, appealed_at, appeal_review_note, appeal_reviewed_at
         from forum_reports where id=? and reporter_user_id=?
         """, "FORUM_REPORT_NOT_FOUND", reportId, principal.userId()));
   }
@@ -142,10 +143,76 @@ public class ForumController {
   ApiResponse<Map<String, Object>> myReport(@AuthenticationPrincipal AuthPrincipal principal,
       @PathVariable UUID postId) {
     var rows = jdbc.queryForList("""
-        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
+        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note,
+               appeal_status, appeal_reason, appealed_at, appeal_review_note, appeal_reviewed_at
         from forum_reports where post_id=? and reporter_user_id=?
         """, postId, principal.userId());
     return ApiResponse.ok(rows.isEmpty() ? null : rows.getFirst());
+  }
+
+  @PostMapping("/forum/posts/{postId}/reports/appeal")
+  @Transactional
+  ApiResponse<Void> appeal(@AuthenticationPrincipal AuthPrincipal principal,
+      @PathVariable UUID postId, @Valid @RequestBody AppealInput input) {
+    var rows = jdbc.queryForList("""
+        select id, status, appeal_status from forum_reports
+        where post_id=? and reporter_user_id=? for update
+        """, postId, principal.userId());
+    if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "FORUM_REPORT_NOT_FOUND", "举报记录不存在");
+    var report = rows.getFirst();
+    if (!"HIDDEN".equals(report.get("status")) && !"DISMISSED".equals(report.get("status"))) {
+      throw new BusinessException(HttpStatus.CONFLICT, "FORUM_REPORT_NOT_REVIEWED", "举报尚未处理完成");
+    }
+    if (!"NONE".equals(report.get("appeal_status"))) {
+      throw new BusinessException(HttpStatus.CONFLICT, "FORUM_APPEAL_DUPLICATE", "该举报已提交申诉");
+    }
+    jdbc.update("""
+        update forum_reports
+        set appeal_status='PENDING', appeal_reason=?, appealed_at=current_timestamp
+        where id=?
+        """, input.reason().strip(), report.get("id"));
+    jdbc.update("""
+        insert into audit_logs(id,operator_user_id,action,target_type,target_id,reason)
+        values(?,?,?,?,?,?)
+        """, UUID.randomUUID(), principal.userId(), "FORUM_REPORT_APPEAL", "FORUM_REPORT", report.get("id"), input.reason().strip());
+    return ApiResponse.ok(null);
+  }
+
+  @PutMapping("/admin/forum/reports/{reportId}/appeal")
+  @Transactional
+  ApiResponse<Void> reviewAppeal(@AuthenticationPrincipal AuthPrincipal principal,
+      @PathVariable UUID reportId, @Valid @RequestBody AppealReviewInput input) {
+    authorization.require(principal.userId(), Permission.FORUM_MODERATE);
+    var rows = jdbc.queryForList("""
+        select id, post_id, appeal_status, status from forum_reports where id=? for update
+        """, reportId);
+    if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "FORUM_REPORT_NOT_FOUND", "举报记录不存在");
+    var report = rows.getFirst();
+    if (!"PENDING".equals(report.get("appeal_status"))) {
+      throw new BusinessException(HttpStatus.CONFLICT, "FORUM_APPEAL_NOT_PENDING", "申诉不在待处理状态");
+    }
+    boolean approve = input.action() == AppealAction.APPROVE;
+    if (approve) {
+      jdbc.update("""
+          update forum_posts set status='PUBLISHED', updated_at=current_timestamp
+          where id=? and status='HIDDEN'
+          """, report.get("post_id"));
+      jdbc.update("""
+          update forum_reports
+          set status='DISMISSED', appeal_status='APPROVED', appeal_review_note=?, appeal_reviewed_at=current_timestamp
+          where id=?
+          """, input.note().strip(), reportId);
+    } else {
+      jdbc.update("""
+          update forum_reports
+          set appeal_status='REJECTED', appeal_review_note=?, appeal_reviewed_at=current_timestamp
+          where id=?
+          """, input.note().strip(), reportId);
+    }
+    jdbc.update("""
+        insert into audit_logs(id,operator_user_id,action,target_type,target_id,reason) values(?,?,?,?,?,?)
+        """, UUID.randomUUID(), principal.userId(), "FORUM_APPEAL_" + input.action().name(), "FORUM_REPORT", reportId, input.note().strip());
+    return ApiResponse.ok(null);
   }
 
   @GetMapping("/admin/forum/reports")
@@ -155,7 +222,8 @@ public class ForumController {
     authorization.require(principal.userId(), Permission.FORUM_MODERATE);
     return page("""
         r.id, r.post_id, r.reporter_user_id, r.reason, r.status, r.created_at,
-        r.reviewed_by, r.reviewed_at, r.review_note, p.title as post_title,
+        r.reviewed_by, r.reviewed_at, r.review_note, r.appeal_status, r.appeal_reason,
+        r.appealed_at, r.appeal_review_note, r.appeal_reviewed_at, p.title as post_title,
         p.content as post_content, p.status as post_status
         """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.status=?",
         "r.created_at desc, r.id desc", page, size, status.name());
@@ -241,6 +309,9 @@ public class ForumController {
   public record CommentInput(@NotBlank @Size(max = 2000) String content) {}
   public record ReportInput(@NotBlank @Size(max = 500) String reason) {}
   public record ReviewInput(@NotNull ReviewAction action, @NotBlank @Size(max = 500) String note) {}
+  public record AppealInput(@NotBlank @Size(max = 500) String reason) {}
+  public record AppealReviewInput(@NotNull AppealAction action, @NotBlank @Size(max = 500) String note) {}
   public enum ReviewAction { HIDE, DISMISS }
+  public enum AppealAction { APPROVE, REJECT }
   public enum ReportStatus { PENDING, HIDDEN, DISMISSED }
 }

@@ -6,6 +6,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
+import ReportStatusPanel from '../../components/ReportStatusPanel.vue'
 import { useAppStore } from '../../stores/app'
 import { formatDate, go } from '../../utils/ui'
 
@@ -126,12 +127,7 @@ async function report() {
         action="返回社区"
         @action="go('/pages/community/index')"
       />
-      <view v-if="store.forumReport" class="report-state">
-        <text class="report-label">举报处理状态</text>
-        <StatusBadge :status="store.forumReport.status" :label="reportLabel" />
-        <text v-if="store.forumReport.review_note" class="report-note">处理说明：{{ store.forumReport.review_note }}</text>
-        <text v-if="store.forumReport.reviewed_at" class="report-note">处理时间：{{ formatDate(store.forumReport.reviewed_at) }}</text>
-      </view>
+      <ReportStatusPanel :report="store.forumReport" :label="reportLabel" :post-id="postId" />
     </template>
     <ErrorState
       v-else-if="store.forumPostStatus === 'error'"
@@ -153,12 +149,7 @@ async function report() {
 
       <view v-if="store.success" class="notice notice-success">{{ store.success }}</view>
       <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
-      <view v-if="store.forumReport" class="report-state">
-        <text class="report-label">举报处理状态</text>
-        <StatusBadge :status="store.forumReport.status" :label="reportLabel" />
-        <text v-if="store.forumReport.review_note" class="report-note">处理说明：{{ store.forumReport.review_note }}</text>
-        <text v-if="store.forumReport.reviewed_at" class="report-note">处理时间：{{ formatDate(store.forumReport.reviewed_at) }}</text>
-      </view>
+      <ReportStatusPanel :report="store.forumReport" :label="reportLabel" :post-id="postId" />
 
       <view class="section comment-section">
         <view class="comment-head">

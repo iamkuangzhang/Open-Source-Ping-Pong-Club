@@ -29,6 +29,10 @@ const loadingText = computed(() => tab.value === 'ANNOUNCEMENT' ? '正在加载�
 const errorTitle = computed(() => tab.value === 'ANNOUNCEMENT' ? '暂时无法加载公告' : tab.value === 'FORUM' ? '暂时无法加载帖子' : '暂时无法加载二手信息')
 let initialized = false
 function syncMarketChange(payload: { id: string; status: string }) {
+  if (payload.status === 'DELETED') {
+    store.marketPosts = store.marketPosts.filter(item => item.id !== payload.id)
+    return
+  }
   store.marketPosts = store.marketPosts.map(item => item.id === payload.id ? { ...item, status: payload.status } : item)
 }
 onMounted(async () => {

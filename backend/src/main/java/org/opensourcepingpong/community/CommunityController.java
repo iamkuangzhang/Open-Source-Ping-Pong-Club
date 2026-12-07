@@ -159,6 +159,29 @@ public class CommunityController {
     return ApiResponse.ok(null);
   }
 
+  @DeleteMapping({"/market-posts/{id}", "/marketplace/{id}"})
+  @Transactional
+  ApiResponse<Void> deleteMarket(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
+    var rows = jdbc.queryForList("select author_user_id,image_url from community_posts where id=? and post_type='MARKETPLACE' and status<>'DELETED'", id);
+    if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "MARKET_POST_NOT_FOUND", "post not found");
+    var post = rows.getFirst();
+    if (!p.userId().equals(post.get("author_user_id"))) {
+      auth.require(p.userId(), Permission.FORUM_MODERATE);
+    }
+    jdbc.update("update community_posts set status='DELETED',updated_at=current_timestamp where id=?", id);
+    String imageUrl = (String) post.get("image_url");
+    if (imageUrl != null && imageUrl.startsWith("/api/v1/public/images/")) {
+      try {
+        jdbc.update("delete from post_image_files where id=?", UUID.fromString(imageUrl.substring("/api/v1/public/images/".length())));
+      } catch (IllegalArgumentException ignored) {
+        // 外部图片地址不对应本地存储，无需清理。
+      }
+    }
+    jdbc.update("insert into audit_logs(id,operator_user_id,action,target_type,target_id,reason) values(?,?,?,?,?,?)",
+        UUID.randomUUID(), p.userId(), "MARKET_POST_DELETE", "MARKETPLACE", id, "卖家删除二手信息");
+    return ApiResponse.ok(null);
+  }
+
   @GetMapping("/notifications")
   ApiResponse<?> notifications(@AuthenticationPrincipal AuthPrincipal p) {
     return ApiResponse.ok(jdbc.queryForList("select id,notification_type,title,content,read_at,created_at from notifications where user_id=? order by created_at desc", p.userId()));

@@ -9,6 +9,7 @@ import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import { api, apiAsset } from '../../services/api'
 import { useAppStore, type Post } from '../../stores/app'
+import { back } from '../../utils/ui'
 
 const store = useAppStore()
 const item = ref<Post | null>(null)
@@ -57,6 +58,28 @@ async function markSold() {
   }
 }
 
+async function removePost() {
+  if (!item.value || markingSold.value) return
+  const confirmed = await new Promise<boolean>((resolve) => uni.showModal({
+    title: '删除这条二手信息？',
+    content: '删除后该信息将从社区列表中移除，操作不可撤销。',
+    confirmText: '删除',
+    confirmColor: '#c64d47',
+    success: (result) => resolve(result.confirm)
+  }))
+  if (!confirmed) return
+  markingSold.value = true
+  try {
+    await store.deleteMarketPost(item.value.id)
+    uni.showToast({ title: '二手信息已删除', icon: 'none' })
+    back()
+  } catch {
+    uni.showToast({ title: store.error || '删除失败，请重试', icon: 'none' })
+  } finally {
+    markingSold.value = false
+  }
+}
+
 const price = (value?: string) => value ? (value.startsWith('¥') ? value : `¥${value}`) : '价格面议'
 </script>
 
@@ -76,8 +99,9 @@ const price = (value?: string) => value ? (value.startsWith('¥') ? value : `¥$
       <view class="section"><text class="section-title">物品说明</text><text class="body-copy">{{ item.content }}</text></view>
       <view class="section contact"><text>联系方式</text><text>{{ item.contact || '请通过发布者联系' }}</text></view>
       <view class="trade-tip">平台仅提供信息展示。实际交易由双方自行完成，请当面核实器材状况并注意交易安全。</view>
-      <BottomAction v-if="store.me?.id === item.author_user_id && item.status !== 'SOLD'">
-        <button v-if="!markingSold" class="btn btn-danger btn-block" @click="markSold">标记已售出</button>
+      <BottomAction v-if="store.me?.id === item.author_user_id">
+        <button v-if="item.status === 'SOLD'" class="btn btn-secondary btn-block" :disabled="markingSold" @click="removePost">{{ markingSold ? '正在删除' : '删除已售信息' }}</button>
+        <button v-else-if="!markingSold" class="btn btn-danger btn-block" @click="markSold">标记已售出</button>
         <button v-else class="btn btn-danger btn-block" disabled>正在标记</button>
       </BottomAction>
     </template>

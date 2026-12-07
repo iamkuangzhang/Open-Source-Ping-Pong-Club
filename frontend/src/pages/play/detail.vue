@@ -90,9 +90,9 @@ async function toggleJoin() {
       <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
       <view v-if="full && !joined" class="notice">当前约球名额已满，可以返回看看其他约球。</view>
       <BottomAction v-if="!closed">
-        <button v-if="joined" class="btn btn-block btn-secondary" :disabled="submitting" @click="toggleJoin">{{ submitting ? '处理中…' : '退出约球' }}</button>
+        <button v-if="joined" :key="`leave-${joined}-${submitting}`" class="btn btn-block btn-secondary" :disabled="submitting" @click="toggleJoin">{{ submitting ? '处理中…' : '退出约球' }}</button>
         <button v-else-if="full" class="btn btn-block btn-secondary" disabled>名额已满</button>
-        <button v-else class="btn btn-block btn-primary" :disabled="submitting" @click="toggleJoin">{{ submitting ? '处理中…' : '加入约球' }}</button>
+        <button v-else :key="`join-${joined}-${submitting}`" class="btn btn-block btn-primary" :disabled="submitting" @click="toggleJoin">{{ submitting ? '处理中…' : '加入约球' }}</button>
       </BottomAction>
     </template>
   </view>
