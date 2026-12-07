@@ -59,7 +59,7 @@ button::after { border: 0; }
 
 .btn { display: inline-flex; box-sizing: border-box; min-width: 2.75rem; min-height: 2.75rem; align-items: center; justify-content: center; margin: 0; padding: 0 1rem; border-radius: .6875rem; font-size: .875rem; font-weight: 700; line-height: 1; transition: opacity .18s ease, transform .18s ease; }
 .btn:active { transform: scale(.98); }
-.btn[disabled] { color: #9da5a1; background: #eceeed; opacity: 1; }
+.btn[disabled], .btn.is-disabled { color: #9da5a1; background: #eceeed; opacity: 1; }
 .btn-primary { color: #fff; background: $primary; }
 .btn-secondary { color: $primary; background: $primary-soft; }
 .btn-text { color: $primary; background: transparent; padding-inline: .5rem; }

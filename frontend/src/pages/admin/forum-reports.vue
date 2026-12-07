@@ -19,6 +19,7 @@ const filters: Array<{ key: ForumReportStatus; label: string }> = [
 const notes = reactive<Record<string, string>>({})
 const expandedId = ref('')
 const submittingId = ref('')
+const listRevision = ref(0)
 
 const denied = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'FORBIDDEN')
 const loginRequired = computed(() => store.forumModerateChecked && !store.forumModerateAccess && store.forumModerateError === 'UNAUTHORIZED')
@@ -36,10 +37,12 @@ async function refresh(status: ForumReportStatus = store.forumReportsFilter, pag
   store.success = ''
   store.error = ''
   expandedId.value = ''
+  listRevision.value++
   await Promise.all([
     store.loadForumReports(status, page).catch(() => undefined),
     store.loadForumReportSummary()
   ])
+  listRevision.value++
 }
 
 async function switchFilter(status: ForumReportStatus) {
@@ -54,6 +57,7 @@ async function turnPage(page: number) {
 function toggle(reportId: string) {
   expandedId.value = expandedId.value === reportId ? '' : reportId
   if (!notes[reportId]) notes[reportId] = ''
+  listRevision.value++
 }
 
 const appealLabel = (status?: string) => ({ PENDING: '待处理申诉', APPROVED: '申诉已通过', REJECTED: '申诉已驳回' } as Record<string, string>)[status || ''] || ''
@@ -71,6 +75,7 @@ async function reviewAppeal(reportId: string, action: 'APPROVE' | 'REJECT') {
     notes[noteKey] = ''
     expandedId.value = ''
     uni.showToast({ title: action === 'APPROVE' ? '申诉已通过' : '申诉已驳回', icon: 'none' })
+    listRevision.value++
   } catch {
     // 错误由页面内的 store.error 展示
   } finally {
@@ -100,6 +105,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
     notes[reportId] = ''
     expandedId.value = ''
     uni.showToast({ title: action === 'HIDE' ? '内容已隐藏' : '举报已驳回', icon: 'none' })
+    listRevision.value++
   } catch {
     // 失败反馈由 store.error 在页面内渲染
   } finally {
@@ -140,15 +146,16 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
     <template v-else>
       <view class="queue-summary">
         <text class="queue-summary-text">举报总数 {{ store.forumReportCounts.PENDING + store.forumReportCounts.HIDDEN + store.forumReportCounts.DISMISSED }} · 待处理 {{ store.forumReportCounts.PENDING }}</text>
-        <button class="btn btn-text btn-small" @click="refresh()">刷新</button>
+        <view class="btn btn-text btn-small" role="button" @click="refresh()">刷新</view>
       </view>
       <view class="segment report-filters" role="tablist">
-        <button
+        <view
           v-for="item in filters"
           :key="`${item.key}-${activeFilter}`"
+          role="button"
           :class="['segment-item', { active: activeFilter === item.key }]"
           @click="switchFilter(item.key)"
-        >{{ item.label }} {{ store.forumReportCounts[item.key] }}</button>
+        >{{ item.label }} {{ store.forumReportCounts[item.key] }}</view>
       </view>
 
       <view v-if="store.success" class="notice notice-success">{{ store.success }}</view>
@@ -167,7 +174,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
         :description="activeFilter === 'PENDING' ? '球友提交的新举报会进入这里' : '切换到其他状态可查看历史处理记录'"
       />
 
-      <view v-else class="report-list">
+      <view v-else :key="`report-list-${listRevision}`" class="report-list">
         <view
           v-for="report in store.forumReports"
           :key="`${report.id}-${activeFilter}-${expandedId === report.id}-${submittingId === report.id}`"
@@ -182,20 +189,22 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
           <view class="report-reason"><text class="reason-label">举报原因</text><text class="reason-text">{{ report.reason }}</text></view>
           <view class="report-foot">
             <text class="caption">帖子状态：{{ postStatusLabel(report.post_status) }} · 举报人 {{ store.userLabel(report.reporter_user_id) }}</text>
-            <button
+            <view
               v-if="report.post_status === 'PUBLISHED'"
               class="btn btn-text btn-small"
+              role="button"
               @click="go('/pages/community/post-detail', { id: report.post_id })"
-            >查看</button>
+            >查看</view>
           </view>
 
           <template v-if="report.status === 'PENDING'">
-            <button
+            <view
               v-if="expandedId !== report.id"
               :key="`handle-${report.id}-${activeFilter}`"
               class="btn btn-secondary btn-block handle"
+              role="button"
               @click="toggle(report.id)"
-            >处理这条举报</button>
+            >处理这条举报</view>
             <view v-else class="handle-panel">
               <textarea
                 v-model="notes[report.id]"
@@ -206,17 +215,19 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
               />
               <text class="form-hint">处理说明必填，会随处理动作写入审计日志。</text>
               <view class="handle-actions">
-                <button
+                <view
                   class="btn btn-danger btn-small"
-                  :disabled="submittingId === report.id || !(notes[report.id] || '').trim()"
+                  :class="{ 'is-disabled': submittingId === report.id || !(notes[report.id] || '').trim() }"
+                  role="button"
                   @click="review(report.id, 'HIDE')"
-                >隐藏内容</button>
-                <button
+                >隐藏内容</view>
+                <view
                   class="btn btn-secondary btn-small"
-                  :disabled="submittingId === report.id || !(notes[report.id] || '').trim()"
+                  :class="{ 'is-disabled': submittingId === report.id || !(notes[report.id] || '').trim() }"
+                  role="button"
                   @click="review(report.id, 'DISMISS')"
-                >驳回举报</button>
-                <button class="btn btn-text btn-small" @click="expandedId = ''">取消</button>
+                >驳回举报</view>
+                <view class="btn btn-text btn-small" role="button" @click="expandedId = ''">取消</view>
               </view>
             </view>
           </template>
@@ -238,17 +249,17 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
                 auto-height
               />
               <view class="handle-actions">
-                <button class="btn btn-primary btn-small" :disabled="submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim()" @click="reviewAppeal(report.id, 'APPROVE')">通过申诉</button>
-                <button class="btn btn-secondary btn-small" :disabled="submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim()" @click="reviewAppeal(report.id, 'REJECT')">驳回申诉</button>
+                <view class="btn btn-primary btn-small" :class="{ 'is-disabled': submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim() }" role="button" @click="reviewAppeal(report.id, 'APPROVE')">通过申诉</view>
+                <view class="btn btn-secondary btn-small" :class="{ 'is-disabled': submittingId === report.id || !(notes[`${report.id}-appeal`] || '').trim() }" role="button" @click="reviewAppeal(report.id, 'REJECT')">驳回申诉</view>
               </view>
             </template>
           </view>
         </view>
 
         <view v-if="store.forumReportsPages > 1" class="pager">
-          <button class="btn btn-secondary btn-small" :disabled="store.forumReportsPage <= 1" @click="turnPage(store.forumReportsPage - 1)">上一页</button>
+          <view class="btn btn-secondary btn-small" :class="{ 'is-disabled': store.forumReportsPage <= 1 }" role="button" @click="turnPage(store.forumReportsPage - 1)">上一页</view>
           <text class="pager-info">{{ store.forumReportsPage }} / {{ store.forumReportsPages }}</text>
-          <button class="btn btn-secondary btn-small" :disabled="store.forumReportsPage >= store.forumReportsPages" @click="turnPage(store.forumReportsPage + 1)">下一页</button>
+          <view class="btn btn-secondary btn-small" :class="{ 'is-disabled': store.forumReportsPage >= store.forumReportsPages }" role="button" @click="turnPage(store.forumReportsPage + 1)">下一页</view>
         </view>
       </view>
     </template>
