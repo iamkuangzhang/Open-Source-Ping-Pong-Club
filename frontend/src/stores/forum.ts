@@ -72,6 +72,9 @@ export const useForumStore = defineStore('forum', {
     loadingMore: false,
     detail: null as ForumPost | null,
     detailStatus: 'idle' as ForumStatus,
+    detailRevision: 0,
+    commentsRevision: 0,
+    activePostId: '',
     comments: [] as ForumComment[],
     commentsPage: 1,
     commentsPages: 0,
@@ -135,23 +138,34 @@ export const useForumStore = defineStore('forum', {
       await this.loadPosts(this.category, false).catch(() => undefined)
     },
     async loadPost(id: string) {
+      const revision = ++this.detailRevision
+      this.activePostId = id
+      ++this.commentsRevision
+      this.comments = []
+      this.commentsStatus = 'idle'
       this.detailStatus = 'loading'
       this.detail = null
       this.clearFeedback()
       try {
-        this.detail = await api.get<ForumPost>(`/forum/posts/${id}`)
+        const detail = await api.get<ForumPost>(`/forum/posts/${id}`)
+        if (revision !== this.detailRevision) return null
+        this.detail = detail
         this.detailStatus = 'success'
         return this.detail
       } catch (error) {
+        if (revision !== this.detailRevision) return null
         this.detailStatus = 'error'
         this.error = forumMessageOf(error)
         throw error
       }
     },
     async loadComments(postId: string, page = 1, append = false) {
+      if (postId !== this.activePostId) return
+      const revision = ++this.commentsRevision
       this.commentsStatus = append ? this.commentsStatus : 'loading'
       try {
         const result = await api.get<ForumPage<ForumComment>>(`/forum/posts/${postId}/comments?page=${page}&size=20`)
+          if (revision !== this.commentsRevision || postId !== this.activePostId) return
         const data = result || emptyPage<ForumComment>(20)
         this.comments = append ? [...this.comments, ...(data.items || [])] : data.items || []
         this.commentsPage = data.page || page
@@ -159,6 +173,7 @@ export const useForumStore = defineStore('forum', {
         this.commentsTotal = data.total || 0
         this.commentsStatus = this.comments.length ? 'success' : 'empty'
       } catch (error) {
+        if (revision !== this.commentsRevision || postId !== this.activePostId) return
         this.commentsStatus = 'error'
         this.error = forumMessageOf(error)
         throw error
