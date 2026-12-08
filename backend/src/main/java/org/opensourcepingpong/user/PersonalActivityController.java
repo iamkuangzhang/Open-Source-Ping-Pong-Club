@@ -19,6 +19,33 @@ class PersonalActivityController {
 
     PersonalActivityController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
+    @GetMapping("/upcoming-matches")
+    ApiResponse<UpcomingMatchPage> upcomingMatches(@AuthenticationPrincipal AuthPrincipal principal,
+            @RequestParam(defaultValue = "1") int page) {
+        if (page < 1) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "页码无效");
+        var rows = jdbc.query("""
+            select m.id, c.id competition_id, c.title competition_title, m.round_number, m.match_number,
+                   m.scheduled_at, m.table_number, opponent.nickname opponent_name
+            from matches m
+            join competitions c on c.id=m.competition_id
+            cross join (select cast(? as uuid) user_id) viewer
+            left join user_profiles opponent on opponent.user_id =
+                case when m.player_a_user_id=viewer.user_id then m.player_b_user_id else m.player_a_user_id end
+            where (m.player_a_user_id=viewer.user_id or m.player_b_user_id=viewer.user_id)
+              and c.status in ('READY','RUNNING') and m.status='READY' and m.result_type is null
+            order by m.scheduled_at asc nulls last, c.start_time asc nulls last,
+                     m.round_number, m.match_number, m.id
+            limit ? offset ?
+            """, (rs, i) -> {
+                var scheduledAt = rs.getTimestamp("scheduled_at");
+                return new UpcomingMatch(rs.getObject("id", UUID.class), rs.getObject("competition_id", UUID.class),
+                    rs.getString("competition_title"), rs.getInt("round_number"), rs.getInt("match_number"),
+                    rs.getString("opponent_name"), scheduledAt == null ? null : scheduledAt.toInstant(),
+                    rs.getString("table_number"));
+            }, principal.userId(), SIZE + 1, (page - 1L) * SIZE);
+        return ApiResponse.ok(new UpcomingMatchPage(rows.stream().limit(SIZE).toList(), page, rows.size() > SIZE));
+    }
+
     @GetMapping("/{section}")
     ApiResponse<ActivityPage> list(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable String section,
             @RequestParam(defaultValue="1") int page) {
@@ -65,4 +92,7 @@ class PersonalActivityController {
 
     public record Activity(UUID id,String kind,String title,String status,String relation,Instant eventAt,Instant recordedAt) {}
     public record ActivityPage(List<Activity> items,int page,boolean hasMore) {}
+    public record UpcomingMatch(UUID id, UUID competitionId, String competitionTitle, int roundNumber, int matchNumber,
+                                String opponentName, Instant scheduledAt, String tableNumber) {}
+    public record UpcomingMatchPage(List<UpcomingMatch> items, int page, boolean hasMore) {}
 }

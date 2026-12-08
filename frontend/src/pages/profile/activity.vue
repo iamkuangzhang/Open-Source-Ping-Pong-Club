@@ -6,15 +6,18 @@ import AppIcon from '../../components/AppIcon.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
+import SectionHeader from '../../components/SectionHeader.vue'
 import { api } from '../../services/api'
 import { adminError } from '../../services/memberAdmin'
 import { useAppStore } from '../../stores/app'
-import { competitionStatus, formatDate, go } from '../../utils/ui'
+import { activateOnKey, competitionStatus, formatDate, go } from '../../utils/ui'
 
 type Section = 'competitions' | 'play' | 'posts'
 type Item = { id: string; kind: 'COMPETITION' | 'MEETUP' | 'MARKETPLACE' | 'FORUM'; title: string;
   status: string; relation: string; eventAt?: string; recordedAt: string }
 type Page = { items: Item[]; page: number; hasMore: boolean }
+type UpcomingMatch = { id: string; competitionId: string; competitionTitle: string; roundNumber: number; matchNumber: number;
+  opponentName: string | null; scheduledAt: string | null; tableNumber: string | null }
 const store = useAppStore()
 const section = ref<Section>('competitions')
 const rows = ref<Item[]>([])
@@ -22,6 +25,11 @@ const page = ref(1)
 const more = ref(false)
 const loading = ref(false)
 const errorText = ref('')
+const matches = ref<UpcomingMatch[]>([])
+const matchesPage = ref(1)
+const matchesMore = ref(false)
+const matchesLoading = ref(false)
+const matchesError = ref(false)
 const titles = { competitions: '我的比赛', play: '我的约球', posts: '我的发布' }
 const descriptions = { competitions: '你报名的赛事会显示在这里', play: '你发起或加入的约球会显示在这里', posts: '你发布的论坛帖子、约球与二手信息会显示在这里' }
 const kinds = { COMPETITION: '赛事', MEETUP: '约球', MARKETPLACE: '二手', FORUM: '论坛' }
@@ -31,7 +39,11 @@ onLoad(query => {
   const value = String(query?.section || '')
   if (value === 'play' || value === 'posts') section.value = value
 })
-onShow(() => { void load() })
+onShow(() => {
+  store.initApi()
+  void load()
+  if (section.value === 'competitions') void loadMatches()
+})
 async function load(next = 1) {
   if (loading.value || !store.signedIn) return
   loading.value = true
@@ -60,6 +72,32 @@ function open(item: Item) {
     MARKETPLACE: '/pages/community/market-detail', FORUM: '/pages/forum/detail' }
   go(routes[item.kind], { id: item.id })
 }
+async function loadMatches(next = 1) {
+  if (matchesLoading.value || !store.signedIn) return
+  // Keep the last page on a failed "load more", but never show an outdated
+  // assignment after returning to this page if its refresh fails.
+  if (next === 1) {
+    matches.value = []
+    matchesMore.value = false
+    matchesPage.value = 1
+  }
+  matchesLoading.value = true
+  matchesError.value = false
+  try {
+    const data = await api.get<{ items: UpcomingMatch[]; page: number; hasMore: boolean }>(`/users/me/activity/upcoming-matches?page=${next}`)
+    if (!store.signedIn) return
+    matches.value = next === 1 ? data.items : [...matches.value, ...data.items]
+    matchesPage.value = data.page
+    matchesMore.value = data.hasMore
+  } catch {
+    matchesError.value = true
+  } finally {
+    matchesLoading.value = false
+  }
+}
+function openMatch(match: UpcomingMatch) {
+  go('/pages/match/detail', { id: match.id, competitionId: match.competitionId })
+}
 </script>
 
 <template>
@@ -67,6 +105,28 @@ function open(item: Item) {
     <AppHeader :title="title" backable />
     <EmptyState v-if="!store.signedIn" title="请先登录" action="去登录" @action="go('/pages/auth/login')" />
     <template v-else>
+      <view v-if="section === 'competitions'" class="upcoming-section">
+        <SectionHeader title="待打场次" />
+        <LoadingState v-if="matchesLoading && !matches.length" variant="list" :rows="2" text="正在查找你的待打场次" />
+        <ErrorState v-else-if="matchesError && !matches.length" title="暂时无法加载待打场次" @retry="loadMatches()" />
+        <EmptyState v-else-if="!matches.length" title="暂无待打场次" description="赛程公布后，你的场次会显示在这里。" />
+        <view v-else class="menu-list">
+          <button v-for="match in matches" :key="match.id" class="activity-row upcoming-row" role="button" tabindex="0"
+            @click="openMatch(match)" @keydown="activateOnKey($event, () => openMatch(match))">
+            <view class="activity-copy">
+              <text class="row-meta">{{ match.competitionTitle }} · 第 {{ match.roundNumber }} 轮 · 第 {{ match.matchNumber }} 场</text>
+              <text class="row-title">{{ match.opponentName?.trim() ? '对阵 ' + match.opponentName : '对手待确定' }}</text>
+              <text class="row-meta">{{ match.scheduledAt ? formatDate(match.scheduledAt) : '时间待安排' }} · {{ match.tableNumber?.trim() || '球台待安排' }}</text>
+            </view>
+            <AppIcon name="chevron-right" />
+          </button>
+        </view>
+        <ErrorState v-if="matchesError && matches.length" class="more" title="无法加载更多场次" @retry="loadMatches(matchesPage + 1)" />
+        <button v-else-if="matchesMore" class="btn btn-secondary btn-block more" :disabled="matchesLoading" @click="loadMatches(matchesPage + 1)">
+          {{ matchesLoading ? '正在加载…' : '加载更多场次' }}
+        </button>
+      </view>
+      <SectionHeader v-if="section === 'competitions'" title="报名记录" />
       <LoadingState v-if="loading && !rows.length" variant="list" text="正在加载个人记录" />
       <ErrorState v-else-if="errorText && !rows.length" title="暂时无法加载" :description="errorText" @retry="load()" />
       <EmptyState v-else-if="!rows.length" title="暂无记录" :description="descriptions[section]" />
@@ -90,5 +150,9 @@ function open(item: Item) {
 .activity-row:last-child { border-bottom: 0; }
 .activity-row::after { border: 0; }
 .activity-copy { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.upcoming-section { margin-bottom: 1rem; }
+.upcoming-section .menu-list { margin-top: .375rem; }
+.upcoming-row .row-title { margin: .25rem 0; }
+.upcoming-row:focus-visible { outline: 2px solid #28604d; outline-offset: -2px; }
 .more { margin-top: .8rem; }
 </style>

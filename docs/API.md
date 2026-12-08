@@ -51,6 +51,7 @@ Refresh Token：30 天
 - PUT `/users/me`
 - GET `/users/{userId}/public`
 - GET `/users/me/activity/{section}?page=1`（本人记录；`competitions` 报名、`play` 发起或加入的约球、`posts` 发布的约球/二手/论坛，每页 20 条）
+- GET `/users/me/activity/upcoming-matches?page=1`（登录后读取本人的待打场次，每页 20 条；赛事须处于待开赛或进行中，场次须尚未开赛且没有赛果。已排定时间的场次按开打时间升序，未排定的排在最后。返回场次与赛事标识、轮次、场次编号、对手公开昵称、时间和球台；未确定的值可为空。）
 
 公开资料不得返回手机号、微信号、QQ、完整学号等敏感信息。
 
