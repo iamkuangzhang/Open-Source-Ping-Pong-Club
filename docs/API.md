@@ -120,6 +120,8 @@ Refresh Token：30 天
 - POST `/competitions/{id}/entries`
 
 考试赛报名须提交 `{"realName":"姓名","studentNumber":"学号"}`。资料随该赛事的报名保存，不出现在公开接口；普通赛事不保存此类报名字段。
+- 满员报名返回 `409 COMPETITION_FULL`；管理员审核批准时名额已满返回 `422 COMPETITION_FULL`，两者以 HTTP 状态区分。
+- 当前用户已有未取消的报名记录（`PENDING` / `APPROVED` / `REJECTED`）时，无论赛事是否满员均返回 `409 COMPETITION_ALREADY_REGISTERED`。
 - GET `/competitions/{id}/entries/me`
 - DELETE `/competitions/{id}/entries/me`
 - GET `/admin/competitions/{id}/entries`
