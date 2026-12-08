@@ -80,7 +80,7 @@ public class ForumController {
   }
 
   @GetMapping("/forum/posts/{postId}/comments")
-  @Transactional
+  @Transactional(readOnly = true)
   ApiResponse<Page> comments(@PathVariable UUID postId, @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "20") int size) {
     // A public read path must not take an exclusive row lock; only the write endpoints need it.

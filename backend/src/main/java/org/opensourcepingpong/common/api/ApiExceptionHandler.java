@@ -5,14 +5,17 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DuplicateKeyException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -30,6 +33,16 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiResponse<Void>> typeMismatch(MethodArgumentTypeMismatchException exception) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
             .body(ApiResponse.failure("INVALID_PARAMETER", "参数 %s 取值无效".formatted(exception.getName())));
+    }
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    ResponseEntity<ApiResponse<Void>> missingParameter(MissingServletRequestParameterException exception) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            .body(ApiResponse.failure("INVALID_PARAMETER", "缺少必填参数 %s".formatted(exception.getParameterName())));
+    }
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ApiResponse<Void>> unreadableBody(HttpMessageNotReadableException exception) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            .body(ApiResponse.failure("INVALID_REQUEST_BODY", "请求体为空、格式错误或包含无法解析的字段"));
     }
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     ResponseEntity<ApiResponse<Void>> methodNotSupported(HttpRequestMethodNotSupportedException exception) {
@@ -49,6 +62,11 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiResponse<Void>> concurrentUpdate(ConcurrencyFailureException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
             .body(ApiResponse.failure("CONCURRENT_UPDATE", "数据正在被其他操作修改，请刷新后重试"));
+    }
+    @ExceptionHandler(DuplicateKeyException.class)
+    ResponseEntity<ApiResponse<Void>> duplicateKey(DuplicateKeyException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ApiResponse.failure("CONFLICT", "资源已存在或存在冲突，请勿重复提交"));
     }
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse<Void>> unexpected(Exception exception) {
