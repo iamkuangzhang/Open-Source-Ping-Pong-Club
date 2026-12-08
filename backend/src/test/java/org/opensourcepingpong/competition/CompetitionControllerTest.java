@@ -48,7 +48,7 @@ class CompetitionControllerTest {
     Instant now = Instant.now();
     var request = new CompetitionController.Create("Test", null, CompetitionType.RATED,
         CompetitionFormat.SINGLE_ELIMINATION, "PUBLIC", false, 8, 5, "Gym",
-        now, now.plusSeconds(7200), now.plusSeconds(3600));
+        now, now.plusSeconds(7200), now.plusSeconds(3600), null);
     assertEquals("VALIDATION_ERROR", assertThrows(BusinessException.class,
         () -> controller.create(principal, request)).code());
     verify(jdbc, never()).update(startsWith("insert into competitions"), any(org.springframework.jdbc.core.PreparedStatementSetter.class));
@@ -72,7 +72,7 @@ class CompetitionControllerTest {
     when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
     when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(2);
     assertEquals("COMPETITION_FULL", assertThrows(BusinessException.class,
-        () -> controller.enter(principal, competition)).code());
+        () -> controller.enter(principal, competition, null)).code());
   }
 
   @Test void managerPermissionIsRequiredForClosing() {
@@ -89,7 +89,7 @@ class CompetitionControllerTest {
     when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
 
     assertEquals("COMPETITION_REGISTRATION_CLOSED", assertThrows(BusinessException.class,
-        () -> controller.enter(principal, competition)).code());
+        () -> controller.enter(principal, competition, null)).code());
     verify(jdbc, never()).update(startsWith("insert into competition_entries"),
         any(org.springframework.jdbc.core.PreparedStatementSetter.class));
   }
@@ -102,7 +102,7 @@ class CompetitionControllerTest {
             any(org.springframework.jdbc.core.PreparedStatementSetter.class));
 
     assertEquals("COMPETITION_ALREADY_REGISTERED", assertThrows(BusinessException.class,
-        () -> controller.enter(principal, competition)).code());
+        () -> controller.enter(principal, competition, null)).code());
   }
 
   @Test void withdrawalAfterDeadlineReturnsBusinessError() {
@@ -113,28 +113,29 @@ class CompetitionControllerTest {
 
     assertEquals("COMPETITION_REGISTRATION_CLOSED", assertThrows(BusinessException.class,
         () -> controller.leave(principal, competition)).code());
-    verify(jdbc, never()).update(startsWith("delete from competition_entries"), any(), any());
+    verify(jdbc, never()).update(startsWith("update competition_entries set status='CANCELLED'"), any(), any());
   }
 
   @Test void withdrawalBeforeDeadlineDeletesTheEntry() {
     when(jdbc.queryForList(startsWith("select status,registration_start"), eq(competition)))
         .thenReturn(List.of(openRow()));
-    when(jdbc.update(startsWith("delete from competition_entries"), eq(competition), eq(user))).thenReturn(1);
+    when(jdbc.update(startsWith("update competition_entries set status='CANCELLED'"), eq(competition), eq(user))).thenReturn(1);
 
     controller.leave(principal, competition);
 
-    verify(jdbc).update(startsWith("delete from competition_entries"), eq(competition), eq(user));
+    verify(jdbc).update(startsWith("update competition_entries set status='CANCELLED'"), eq(competition), eq(user));
   }
 
   @Test void updateRejectsQuotaBelowActiveEntries() {
-    when(jdbc.queryForList(startsWith("select status,registration_scope from competitions"), eq(competition)))
-        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC")));
+    when(jdbc.queryForList(startsWith("select status,registration_scope,competition_type,"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC",
+            "competition_type", "DAILY", "format", "SINGLE_ELIMINATION", "best_of", 3, "version", 0L)));
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries"),
         eq(Integer.class), eq(competition))).thenReturn(5);
     Instant now = Instant.now();
     var request = new CompetitionController.Create("Test", null, CompetitionType.DAILY,
         CompetitionFormat.SINGLE_ELIMINATION, "PUBLIC", false, 3, 3, "Gym",
-        now, now.plusSeconds(3600), now.plusSeconds(7200));
+        now, now.plusSeconds(3600), now.plusSeconds(7200), 0L);
 
     assertEquals("COMPETITION_CAPACITY_BELOW_ENTRIES", assertThrows(BusinessException.class,
         () -> controller.update(principal, competition, request)).code());
@@ -142,8 +143,9 @@ class CompetitionControllerTest {
   }
 
   @Test void updateRejectsMembersOnlyScopeWhenNonMemberRegistrationsExist() {
-    when(jdbc.queryForList(startsWith("select status,registration_scope from competitions"), eq(competition)))
-        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC")));
+    when(jdbc.queryForList(startsWith("select status,registration_scope,competition_type,"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC",
+            "competition_type", "DAILY", "format", "SINGLE_ELIMINATION", "best_of", 3, "version", 0L)));
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries where"),
         eq(Integer.class), eq(competition))).thenReturn(1);
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries e"),
@@ -151,7 +153,7 @@ class CompetitionControllerTest {
     Instant now = Instant.now();
     var request = new CompetitionController.Create("Test", null, CompetitionType.DAILY,
         CompetitionFormat.SINGLE_ELIMINATION, "MEMBERS_ONLY", false, 8, 3, "Gym",
-        now, now.plusSeconds(3600), now.plusSeconds(7200));
+        now, now.plusSeconds(3600), now.plusSeconds(7200), 0L);
 
     assertEquals("COMPETITION_SCOPE_CHANGE_BLOCKED", assertThrows(BusinessException.class,
         () -> controller.update(principal, competition, request)).code());
@@ -159,8 +161,9 @@ class CompetitionControllerTest {
   }
 
   @Test void updateAllowsMembersOnlyScopeWithoutNonMemberRegistrations() {
-    when(jdbc.queryForList(startsWith("select status,registration_scope from competitions"), eq(competition)))
-        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC")));
+    when(jdbc.queryForList(startsWith("select status,registration_scope,competition_type,"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "REGISTRATION", "registration_scope", "PUBLIC",
+            "competition_type", "DAILY", "format", "SINGLE_ELIMINATION", "best_of", 3, "version", 0L)));
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries where"),
         eq(Integer.class), eq(competition))).thenReturn(1);
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries e"),
@@ -169,7 +172,7 @@ class CompetitionControllerTest {
     Instant now = Instant.now();
     var request = new CompetitionController.Create("Test", null, CompetitionType.DAILY,
         CompetitionFormat.SINGLE_ELIMINATION, "MEMBERS_ONLY", false, 8, 3, "Gym",
-        now, now.plusSeconds(3600), now.plusSeconds(7200));
+        now, now.plusSeconds(3600), now.plusSeconds(7200), 0L);
 
     controller.update(principal, competition, request);
 

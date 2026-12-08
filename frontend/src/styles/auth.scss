@@ -1,0 +1,8 @@
+.auth-page { display: flex; min-height: 100vh; flex-direction: column; background: #fff; }
+.auth-copy { display: flex; align-items: center; gap: .75rem; margin: .625rem 0 1.5rem; }
+.auth-brand { width: 2.5rem; height: 2.5rem; flex: 0 0 auto; padding: .375rem; box-sizing: border-box; background: #eef3f0; border-radius: .75rem; }
+.auth-name { display: block; color: #173f35; font-size: .9375rem; font-weight: 700; }
+.auth-link { display: flex; min-height: 2.75rem; align-items: center; justify-content: center; gap: .25rem; margin: .5rem 0; color: #52605a; font-size: .875rem; }
+.auth-link button { padding-inline: .5rem; }
+.auth-help { display: block; padding-top: .75rem; border-top: 1px solid #e7eae8; }
+.legal { margin-top: auto; padding: 2rem .5rem 1rem; color: #68736e; text-align: center; font-size: .75rem; line-height: 1.6; }

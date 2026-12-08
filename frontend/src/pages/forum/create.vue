@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -75,20 +76,20 @@ async function submit() {
     <template v-else>
       <view class="field">
         <text class="field-label">所属板块</text>
-        <view class="segment category-segment" role="tablist">
-          <button v-for="item in FORUM_CATEGORIES" :key="item" :class="['segment-item', { active: form.category === item }]" @click="form.category = item">{{ item }}</button>
+        <view class="segment category-segment" role="group" aria-label="帖子分类">
+          <AppSegmentOption v-for="item in FORUM_CATEGORIES" :key="item" :label="item" :active="form.category === item" @select="form.category = item" />
         </view>
         <text class="form-hint">板块提交后按名称精确归类，请选择最贴近内容的一项。</text>
       </view>
 
       <view class="field">
         <view class="field-line"><text class="field-label">标题</text><text class="counter">{{ titleHint }}</text></view>
-        <input v-model="form.title" class="input" maxlength="160" placeholder="一句话说明你想讨论的内容" />
+        <input v-model="form.title" class="input" maxlength="160" placeholder-class="form-placeholder" placeholder="一句话说明你想讨论的内容" />
       </view>
 
       <view class="field">
         <view class="field-line"><text class="field-label">正文</text><text class="counter">{{ contentHint }}</text></view>
-        <textarea v-model="form.content" class="textarea body-input" :maxlength="5000" placeholder="补充背景、时间、联系方式或你的观点" />
+        <textarea v-model="form.content" class="textarea body-input" :maxlength="5000" placeholder-class="form-placeholder" placeholder="例如：描述你的打法、练习困惑或讨论观点" />
       </view>
 
       <view v-if="!store.signedIn" class="notice notice-error">登录状态已失效，请先返回登录后再发帖。</view>

@@ -16,11 +16,48 @@ export const apiConfig = {
   baseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined) || defaultBaseUrl,
   accessToken: '',
   refreshToken: '',
+  sessionRevision: 0,
   onTokenChange: undefined as undefined | ((accessToken: string, refreshToken: string) => void),
   onUnauthorized: undefined as undefined | (() => void)
 }
 
+let refreshInFlight: { revision: number; promise: Promise<void> } | undefined
+function refreshSession(revision: number) {
+  if (refreshInFlight?.revision !== revision) {
+    const session = apiConfig.refreshToken
+    const promise = request<{ accessToken: string; refreshToken: string }>(
+      'POST', '/auth/refresh', { refreshToken: session }, false
+    ).then(refreshed => {
+      if (apiConfig.sessionRevision !== revision || apiConfig.refreshToken !== session) throw sessionChanged()
+      apiConfig.accessToken = refreshed.accessToken
+      apiConfig.refreshToken = refreshed.refreshToken
+      apiConfig.onTokenChange?.(refreshed.accessToken, refreshed.refreshToken)
+    }).catch(error => {
+      if ((error as ApiError).statusCode === 401 && apiConfig.sessionRevision === revision &&
+        apiConfig.refreshToken === session) apiConfig.onUnauthorized?.()
+      throw error
+    }).finally(() => {
+      if (refreshInFlight?.promise === promise) refreshInFlight = undefined
+    })
+    refreshInFlight = { revision, promise }
+  }
+  return refreshInFlight.promise
+}
+
+function sessionChanged(): ApiError {
+  return Object.assign(new Error('账号已切换，请重新操作'), { code: 'SESSION_CHANGED' })
+}
+
+async function recoverSession(revision: number, sentAccess: string) {
+  if (apiConfig.sessionRevision !== revision) throw sessionChanged()
+  if (apiConfig.accessToken && apiConfig.accessToken !== sentAccess) return
+  await refreshSession(revision)
+  if (apiConfig.sessionRevision !== revision) throw sessionChanged()
+}
+
 function request<T>(method: UniApp.RequestOptions['method'], path: string, body?: unknown, retry = true): Promise<T> {
+  const session = apiConfig.accessToken
+  const revision = apiConfig.sessionRevision
   return new Promise((resolve, reject) => {
     uni.request({
       url: `${apiConfig.baseUrl}${path}`,
@@ -32,22 +69,23 @@ function request<T>(method: UniApp.RequestOptions['method'], path: string, body?
       },
       success: async (response) => {
         const payload = response.data as ApiResponse<T>
-        if (response.statusCode === 401 && retry && apiConfig.refreshToken) {
+        if (!path.startsWith('/auth/') && session && apiConfig.sessionRevision !== revision) {
+          reject(sessionChanged())
+          return
+        }
+        if (response.statusCode === 401 && retry && !path.startsWith('/auth/') && session && apiConfig.refreshToken) {
           try {
-            const refreshed = await request<{ accessToken: string; refreshToken: string; expiresIn: number }>(
-              'POST',
-              '/auth/refresh',
-              { refreshToken: apiConfig.refreshToken },
-              false
-            )
-            apiConfig.accessToken = refreshed.accessToken
-            apiConfig.refreshToken = refreshed.refreshToken
-            apiConfig.onTokenChange?.(refreshed.accessToken, refreshed.refreshToken)
-            resolve(await request<T>(method, path, body, false))
+            await recoverSession(revision, session)
+            resolve(request<T>(method, path, body, false))
             return
-          } catch {
-            apiConfig.onUnauthorized?.()
+          } catch (error) {
+            // Surface temporary refresh failures without logging out.
+            reject(error)
+            return
           }
+        }
+        if (response.statusCode === 401 && !path.startsWith('/auth/') && session && apiConfig.accessToken === session) {
+          apiConfig.onUnauthorized?.()
         }
         if (response.statusCode && response.statusCode >= 200 && response.statusCode < 300 && payload?.success) {
           resolve(payload.data)
@@ -67,9 +105,61 @@ function request<T>(method: UniApp.RequestOptions['method'], path: string, body?
   })
 }
 
+function download(path: string, retry = true): Promise<string> {
+  const session = apiConfig.accessToken
+  const revision = apiConfig.sessionRevision
+  return new Promise((resolve, reject) => uni.downloadFile({
+    url: `${apiConfig.baseUrl}${path}`,
+    header: apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {},
+    success: async result => {
+      if (session && apiConfig.sessionRevision !== revision) return reject(sessionChanged())
+      if (result.statusCode === 200 && result.tempFilePath) return resolve(result.tempFilePath)
+      if (result.statusCode === 401 && retry && session && apiConfig.refreshToken) {
+        try {
+          await recoverSession(revision, session)
+          return resolve(download(path, false))
+        } catch (error) { return reject(error) }
+      }
+      reject(Object.assign(new Error('文件下载失败'), { statusCode: result.statusCode }))
+    },
+    fail: () => reject(new Error('文件下载失败'))
+  }))
+}
+
+function uploadImage(filePath: string, retry = true): Promise<{ id: string }> {
+  const session = apiConfig.accessToken
+  const revision = apiConfig.sessionRevision
+  return new Promise((resolve, reject) => uni.uploadFile({
+    url: `${apiConfig.baseUrl}/files/images`,
+    filePath,
+    name: 'file',
+    header: apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {},
+    success: async response => {
+      if (session && apiConfig.sessionRevision !== revision) return reject(sessionChanged())
+      if (response.statusCode === 401 && retry && session && apiConfig.refreshToken) {
+        try { await recoverSession(revision, session); return resolve(uploadImage(filePath, false)) } catch (error) { return reject(error) }
+      }
+      let payload: ApiResponse<{ id: string }> | undefined
+      try { payload = JSON.parse(response.data) } catch { /* A proxy may return a non-JSON error body. */ }
+      if (response.statusCode < 300 && payload?.success && payload.data?.id) return resolve(payload.data)
+      const error = new Error(payload?.message || '图片未上传，请检查图片大小或网络') as ApiError
+      error.statusCode = response.statusCode
+      error.code = payload?.code
+      reject(error)
+    },
+    fail: () => reject(new Error('图片上传失败，请检查网络'))
+  }))
+}
+
+export function mediaUrl(value?: string) {
+  return value?.startsWith('/public/market-images/') ? apiConfig.baseUrl + value : value
+}
+
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
-  delete: <T>(path: string) => request<T>('DELETE', path)
+  delete: <T>(path: string) => request<T>('DELETE', path),
+  download,
+  uploadImage
 }

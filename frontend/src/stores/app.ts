@@ -14,10 +14,15 @@ export type User = {
   bio?: string
 }
 
+export type MemberIdentity = { status: 'ACTIVE' | 'LEFT' | 'REMOVED'; memberNumber: string; roles: string[]; verifiedName?: string | null }
+export type AccountAccess = { membership: MemberIdentity | null; roles: string[]; permissions: string[] }
+
 export type Competition = {
   id: string
+  version?: number
   title: string
   description?: string
+  cancel_reason?: string
   competition_type?: 'DAILY' | 'EXAM' | 'RATED'
   type?: 'DAILY' | 'EXAM' | 'RATED'
   format?: 'SINGLE_ELIMINATION' | 'ROUND_ROBIN'
@@ -25,10 +30,14 @@ export type Competition = {
   location?: string
   registration_end?: string
   registration_start?: string
+  registration_scope?: 'PUBLIC' | 'MEMBERS_ONLY'
+  registration_requires_review?: boolean
+  participant_count?: number
   start_time?: string
   created_at?: string
   max_participants?: number
   best_of?: number
+  can_export_exam?: boolean
 }
 
 export type CompetitionEntry = {
@@ -43,6 +52,7 @@ export type CompetitionEntry = {
 }
 
 export type ArrangePreviewMatch = {
+  group?: string
   round: number
   match: number
   playerA?: string | null
@@ -52,6 +62,7 @@ export type ArrangePreviewMatch = {
 }
 
 export type ArrangePreview = {
+  fingerprint?: string
   format: string
   seed: number
   participantCount: number
@@ -70,6 +81,8 @@ function arrangementKey(round: number, match: number | undefined, playerA?: stri
 }
 
 export type AppNotification = {
+  related_type?: 'PLAY' | 'COMPETITION' | 'MEMBERSHIP'
+  related_id?: string
   id: string
   title: string
   content: string
@@ -79,6 +92,9 @@ export type AppNotification = {
 }
 
 export type Match = {
+  games?: Array<{ game_number: number; player_a_score: number; player_b_score: number }>
+  scheduled_at?: string
+  table_number?: string
   id: string
   round_number: number
   match_number: number
@@ -86,6 +102,9 @@ export type Match = {
   status: 'PENDING' | 'READY' | 'PLAYING' | 'COMPLETED'
   player_a_user_id?: string
   player_b_user_id?: string
+  player_a_name?: string
+  player_b_name?: string
+  competition_status?: string
   winner_user_id?: string
   result_type?: string
   player_a_games?: number
@@ -104,6 +123,11 @@ export type RatingAccount = {
 }
 
 export type RatingLedger = {
+  source_type?: 'INITIAL' | 'MATCH' | 'CORRECTION'
+  match_id?: string
+  result?: 'WIN' | 'LOSS'
+  competition_title?: string
+  opponent_name?: string
   id: string
   reason: string
   before_rating?: number
@@ -116,6 +140,8 @@ export type RatingLedger = {
 }
 
 export type Post = {
+  minimum_rating?: number | null
+  maximum_rating?: number | null
   id: string
   title: string
   content: string
@@ -131,9 +157,15 @@ export type Post = {
   author_user_id?: string
   joined?: boolean
   image_url?: string
+  pinned_at?: string
+  expires_at?: string
+  visibility?: 'PUBLIC' | 'MEMBERS_ONLY'
 }
 
 export type MembershipApplication = {
+  createdAt?: string
+  reviewedAt?: string
+  reviewComment?: string
   id: string
   status: string
   realName?: string
@@ -194,6 +226,11 @@ export type SectionStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error'
 function messageOf(error: unknown) {
   const apiError = error as ApiError
   const businessMessages: Record<string, string> = {
+    AUTH_INVALID_CREDENTIALS: '账号或密码不正确',
+    AUTH_ACCOUNT_DISABLED: '该账号已停用，请联系管理人员',
+    AUTH_ACCOUNT_EXISTS: '账号已存在，请直接登录或更换账号',
+    SESSION_CHANGED: '账号已切换，请重新操作',
+    COMPETITION_VERSION_CONFLICT: '赛事已被其他人更新，请先核对最新资料再保存',
     COMPETITION_ALREADY_REGISTERED: '你已经报名该赛事，无需重复提交',
     COMPETITION_FULL: '已通过人数已达赛事人数上限，无法再通过新的报名',
     COMPETITION_REGISTRATION_CLOSED: '当前不在报名时间内，报名入口已关闭',
@@ -235,10 +272,6 @@ function loadStringList(name: string) {
   }
 }
 
-function nowIso(offsetMs = 0) {
-  return new Date(Date.now() + offsetMs).toISOString()
-}
-
 function compactUser(id?: string) {
   return id ? id.slice(0, 8) : '待定'
 }
@@ -249,8 +282,15 @@ export const useAppStore = defineStore('app', {
     refreshToken: loadToken('refreshToken'),
     me: null as User | null,
     rating: null as RatingAccount | null,
+    access: null as AccountAccess | null,
+    accessStatus: 'idle' as SectionStatus,
+    accessRevision: 0,
+    sessionRevision: 0,
+    privateRequestRevision: 0,
     ratingHistory: [] as RatingLedger[],
     application: null as MembershipApplication | null,
+    applicationStatus: 'idle' as SectionStatus,
+    applicationRevision: 0,
     adminApplications: [] as MembershipApplication[],
     competitions: [] as Competition[],
     joinedCompetitionIds: loadStringList('joinedCompetitionIds'),
@@ -258,6 +298,10 @@ export const useAppStore = defineStore('app', {
     selectedCompetition: null as Competition | null,
     entries: [] as CompetitionEntry[],
     myEntry: null as CompetitionEntry | null,
+    myEntryStatus: 'idle' as SectionStatus,
+    scheduleStatus: 'idle' as SectionStatus,
+    competitionDetailRevision: 0,
+    ratingHistoryStatus: 'idle' as SectionStatus,
     schedule: [] as Match[],
     leaderboard: [] as RatingAccount[],
     announcements: [] as Post[],
@@ -265,10 +309,10 @@ export const useAppStore = defineStore('app', {
     marketPosts: [] as Post[],
     notifications: [] as AppNotification[],
     qr: null as { token: string; expiresIn: number } | null,
-    adminAccess: false,
     arrangePreview: null as ArrangePreview | null,
     arrangePreviewStatus: 'idle' as SectionStatus,
     arrangeSeed: 0,
+    arrangeOptions: { groupCount: 1, method: 'RANDOM' },
     arrangeResult: null as ArrangeResult | null,
     entriesStatus: 'idle' as SectionStatus,
     notificationsStatus: 'idle' as SectionStatus,
@@ -309,8 +353,15 @@ export const useAppStore = defineStore('app', {
   }),
   getters: {
     signedIn: (state) => Boolean(state.accessToken),
-    isMember: (state) => Boolean(state.rating),
-    canManage: (state) => state.adminAccess,
+    membership: (state) => state.access?.membership ?? null,
+    isMember: (state) => state.accessStatus === 'success' && state.access?.membership?.status === 'ACTIVE',
+    hasPermission: (state) => (permission: string) =>
+      state.accessStatus === 'success' && (state.access?.permissions.includes(permission) ?? false),
+    canManage: (state) => state.accessStatus === 'success' &&
+      (state.access?.permissions.includes('COMPETITION_MANAGE') ?? false),
+    canOpenAdmin: (state) => state.accessStatus === 'success' && (state.access?.permissions.length ?? 0) > 0,
+    canApply: (state) => state.accessStatus === 'success' && !!state.access &&
+      state.access.membership === null && state.access.roles.length === 0,
     ratingText: (state) => state.rating ? String(state.rating.current_rating) : '—',
     winRate: (state) => {
       if (!state.rating || state.rating.rated_matches === 0) return '—'
@@ -346,16 +397,24 @@ export const useAppStore = defineStore('app', {
       uni.setStorageSync('refreshToken', refreshToken)
     },
     logoutLocal() {
+      this.sessionRevision++
+      apiConfig.sessionRevision++
+      this.accessRevision++
+      this.applicationRevision++
+      this.competitionDetailRevision++
       this.accessToken = ''
       this.refreshToken = ''
       this.me = null
       this.rating = null
+      this.access = null
+      this.accessStatus = 'idle'
       this.ratingHistory = []
       this.application = null
+      this.applicationStatus = 'idle'
       this.adminApplications = []
       this.myEntry = null
       this.entries = []
-      this.adminAccess = false
+      this.joinedCompetitionIds = []
       this.forumModerateAccess = false
       this.forumModerateChecked = false
       this.forumModerateError = ''
@@ -375,10 +434,12 @@ export const useAppStore = defineStore('app', {
       this.qr = null
       this.profileStatus = 'idle'
       this.ratingSummaryStatus = 'idle'
+      this.ratingHistoryStatus = 'idle'
       apiConfig.accessToken = ''
       apiConfig.refreshToken = ''
       uni.removeStorageSync('accessToken')
       uni.removeStorageSync('refreshToken')
+      uni.removeStorageSync('joinedCompetitionIds')
     },
     async run<T>(task: () => Promise<T>, success = '') {
       this.loading = true
@@ -418,10 +479,6 @@ export const useAppStore = defineStore('app', {
       try {
         const competitions = await api.get<Competition[]>('/competitions')
         this.competitions = competitions || []
-        if (this.competitions.length) {
-          const details = await Promise.all(this.competitions.map(item => api.get<Competition>(`/competitions/${item.id}`).catch(() => item)))
-          this.competitions = details.map((detail, index) => ({ ...this.competitions[index], ...detail }))
-        }
         this.competitionsStatus = this.competitions.length ? 'success' : 'empty'
         if (!this.selectedCompetitionId && this.competitions[0]) this.selectedCompetitionId = this.competitions[0].id
       } catch (error) {
@@ -474,59 +531,97 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
+    async loadAccess() {
+      this.initApi()
+      if (!this.signedIn) return
+      const revision = ++this.accessRevision
+      this.accessStatus = 'loading'
+      try {
+        const result = await api.get<AccountAccess>('/membership/me/access')
+        if (revision !== this.accessRevision) return
+        if (!result || !Array.isArray(result.roles) || !Array.isArray(result.permissions) || !('membership' in result)) {
+          throw new Error('Invalid account access response')
+        }
+        this.access = result
+        this.accessStatus = 'success'
+        if (!this.isMember) this.qr = null
+        this.forumModerateAccess = result.permissions.includes('FORUM_MODERATE')
+      } catch {
+        if (revision !== this.accessRevision) return
+        this.access = null
+        this.qr = null
+        this.accessStatus = 'error'
+        this.forumModerateAccess = false
+      }
+    },
+    async loadApplication() {
+      if (!this.signedIn) return
+      const revision = ++this.applicationRevision
+      this.applicationStatus = 'loading'
+      try {
+        const result = await api.get<MembershipApplication>('/membership/applications/me')
+        if (revision !== this.applicationRevision) return
+        this.application = result
+        this.applicationStatus = result ? 'success' : 'empty'
+      } catch (error) {
+        if (revision !== this.applicationRevision) return
+        this.application = null
+        this.applicationStatus = (error as ApiError).code === 'MEMBERSHIP_APPLICATION_NOT_FOUND' ? 'empty' : 'error'
+      }
+    },
     async loadPrivate() {
+      this.initApi()
+      if (!this.signedIn) return
+      const session = this.sessionRevision
+      const revision = ++this.privateRequestRevision
+      const current = () => session === this.sessionRevision && revision === this.privateRequestRevision
       this.profileStatus = 'loading'
       this.ratingSummaryStatus = 'loading'
-      try {
-        this.me = await api.get<User>('/users/me')
-        this.profileStatus = 'success'
-      } catch (error) {
-        this.profileStatus = 'error'
-        console.error('[profile] load failed', error)
-        throw error
-      }
-      const [ratingResult, historyResult, notificationsResult, applicationResult] = await Promise.allSettled([
-        api.get<RatingAccount | null>('/ratings/me'),
-        api.get<RatingLedger[]>('/ratings/me/history'),
-        api.get<AppNotification[]>('/notifications'),
-        api.get<MembershipApplication>('/membership/applications/me')
+      this.ratingHistoryStatus = 'loading'
+      this.notificationsStatus = 'loading'
+      await Promise.allSettled([
+        this.loadAccess(),
+        api.get<User>('/users/me').then(result => {
+          if (!current()) return
+          this.me = result
+          this.profileStatus = 'success'
+        }, () => { if (current()) this.profileStatus = 'error' }),
+        api.get<RatingAccount | null>('/ratings/me').then(result => {
+          if (!current()) return
+          this.rating = result
+          this.ratingSummaryStatus = result ? 'success' : 'empty'
+        }, error => {
+          if (!current()) return
+          this.rating = null
+          this.ratingSummaryStatus = (error as ApiError).statusCode === 404 ? 'empty' : 'error'
+        }),
+        api.get<RatingLedger[]>('/ratings/me/history').then(rows => {
+          if (!current()) return
+          this.ratingHistory = rows || []
+          this.ratingHistoryStatus = this.ratingHistory.length ? 'success' : 'empty'
+        }, () => { if (current()) this.ratingHistoryStatus = 'error' }),
+        api.get<AppNotification[]>('/notifications').then(rows => {
+          if (!current()) return
+          this.notifications = rows || []
+          this.notificationsStatus = this.notifications.length ? 'success' : 'empty'
+        }, () => { if (current()) this.notificationsStatus = 'error' }),
       ])
-      if (ratingResult.status === 'fulfilled') {
-        this.rating = ratingResult.value
-        this.ratingSummaryStatus = this.rating ? 'success' : 'empty'
-      } else {
-        const apiError = ratingResult.reason as ApiError
-        this.rating = null
-        this.ratingSummaryStatus = [403, 404].includes(apiError.statusCode || 0) ? 'empty' : 'error'
-        if (this.ratingSummaryStatus === 'error') console.error('[rating-summary] load failed', ratingResult.reason)
-      }
-      this.ratingHistory = historyResult.status === 'fulfilled' ? historyResult.value || [] : []
-      this.notifications = notificationsResult.status === 'fulfilled' ? notificationsResult.value || [] : []
-      this.notificationsStatus = notificationsResult.status === 'fulfilled'
-        ? (this.notifications.length ? 'success' : 'empty')
-        : 'error'
-      this.application = applicationResult.status === 'fulfilled' ? applicationResult.value : null
-      try {
-        this.adminApplications = await api.get<MembershipApplication[]>('/admin/membership/applications')
-        this.adminAccess = true
-      } catch {
-        this.adminApplications = []
-        this.adminAccess = false
-      }
-      await this.loadForumModerateAccess()
+      if (current() && this.canApply) await this.loadApplication()
     },
     async register(account: string, password: string, nickname: string) {
       await this.run(async () => {
         const tokens = await api.post<{ accessToken: string; refreshToken: string; expiresIn: number }>('/auth/register', { account, password, nickname })
+        this.logoutLocal()
         this.setTokens(tokens.accessToken, tokens.refreshToken)
-        await this.loadPrivate()
+        void this.loadPrivate()
       }, '注册成功，已登录')
     },
     async login(account: string, password: string) {
       await this.run(async () => {
         const tokens = await api.post<{ accessToken: string; refreshToken: string; expiresIn: number }>('/auth/login', { account, password })
+        this.logoutLocal()
         this.setTokens(tokens.accessToken, tokens.refreshToken)
-        await this.loadPrivate()
+        void this.loadPrivate()
       }, '登录成功')
     },
     async logout() {
@@ -540,57 +635,27 @@ export const useAppStore = defineStore('app', {
         this.me = await api.put<User>('/users/me', payload)
       }, '资料已保存')
     },
-    async applyMembership(payload?: { realName: string; studentNumber: string; college: string; major: string; grade: string; phone: string; reason?: string }) {
+    async applyMembership(payload: { realName: string; studentNumber: string; college: string; major: string; grade: string; phone: string; reason?: string }) {
       await this.run(async () => {
-        this.application = await api.post('/membership/applications', payload || {
-          realName: this.me?.realName || this.me?.nickname || '开源乓协用户',
-          studentNumber: `LOCAL${Date.now().toString().slice(-6)}`,
-          college: '开源乓协',
-          major: '乒乓球爱好者',
-          grade: '2026',
-          phone: '13000000000',
-          reason: '希望加入开源乓协参与活动'
-        })
-        await this.loadPrivate()
+        const revision = ++this.applicationRevision
+        const result = await api.post<MembershipApplication>('/membership/applications', payload)
+        if (revision !== this.applicationRevision) return
+        this.application = result
+        this.applicationStatus = 'success'
       }, '已提交加入申请')
-    },
-    async reviewApplication(id: string, approve = true) {
-      await this.run(async () => {
-        await api.post(`/admin/membership/applications/${id}/${approve ? 'approve' : 'reject'}`, { comment: '移动端审核' })
-        await this.loadPrivate()
-      }, approve ? '已审核通过' : '已拒绝申请')
     },
     async generateQr() {
       await this.run(async () => {
         this.qr = await api.post('/membership/me/qr')
       }, '成员二维码已生成，60 秒内有效')
     },
-    async createCompetition(format: 'SINGLE_ELIMINATION' | 'ROUND_ROBIN' = 'SINGLE_ELIMINATION', payload?: Record<string, unknown>) {
-      await this.run(async () => {
-        const created = await api.post<{ id: string }>('/admin/competitions', payload || {
-          title: `开源乓协${format === 'ROUND_ROBIN' ? '循环赛' : '积分赛'} ${new Date().getMonth() + 1}/${new Date().getDate()}`,
-          description: '移动端创建的真实赛事',
-          type: format === 'ROUND_ROBIN' ? 'DAILY' : 'RATED',
-          format,
-          scope: 'PUBLIC',
-          review: false,
-          maxParticipants: format === 'ROUND_ROBIN' ? 6 : 8,
-          bestOf: 3,
-          location: '开源乓协球台',
-          registrationStart: nowIso(-5 * 60_000),
-          registrationEnd: nowIso(60 * 60_000),
-          startTime: nowIso(2 * 60 * 60_000)
-        })
-        await this.loadCompetitions().catch(() => undefined)
-        this.selectedCompetitionId = created.id
-        await this.loadCompetitionDetail(created.id)
-      }, '比赛已创建')
+    async createCompetition(payload: Record<string, unknown>) {
+      this.initApi()
+      return this.run(() => api.post<{ id: string }>('/admin/competitions', payload), '赛事草稿已保存')
     },
     async updateCompetition(id: string, payload: Record<string, unknown>) {
       await this.run(async () => {
         await api.put(`/admin/competitions/${id}`, payload)
-        await this.loadCompetitionDetail(id)
-        await this.loadCompetitions().catch(() => undefined)
       }, '赛事资料已保存')
     },
     async reviewCompetitionEntry(entryId: string, approve: boolean) {
@@ -613,14 +678,15 @@ export const useAppStore = defineStore('app', {
         throw error
       }
     },
-    async loadArrangePreview(id?: string, seed = Date.now()) {
+    async loadArrangePreview(id?: string, seed = Date.now(), options = { groupCount: 1, method: 'RANDOM' }) {
       const targetId = id || this.selectedCompetitionId
       if (!targetId) return
       this.arrangePreviewStatus = 'loading'
       this.arrangeSeed = seed
+      this.arrangeOptions = { ...options }
       this.error = ''
       try {
-        this.arrangePreview = await api.get<ArrangePreview>(`/admin/competitions/${targetId}/arrangement-preview?seed=${seed}`)
+        this.arrangePreview = await api.get<ArrangePreview>(`/admin/competitions/${targetId}/arrangement-preview?seed=${seed}&groupCount=${options.groupCount}&method=${encodeURIComponent(options.method)}`)
         this.arrangePreviewStatus = this.arrangePreview?.matches?.length ? 'success' : 'empty'
       } catch (error) {
         this.arrangePreview = null
@@ -636,7 +702,8 @@ export const useAppStore = defineStore('app', {
       const expected = previewMatches.length
       this.arrangeResult = null
       await this.run(async () => {
-        await api.post(`/admin/competitions/${targetId}/arrange`, { seed: this.arrangeSeed })
+        await api.post(`/admin/competitions/${targetId}/arrange`, { seed: this.arrangeSeed,
+          ...this.arrangeOptions, fingerprint: this.arrangePreview?.fingerprint })
         const schedule = await api.get<Match[]>(`/competitions/${targetId}/schedule`)
         this.schedule = schedule || []
         // 逐场核对轮次、场次与双方选手，避免仅凭场次数判定预览与确认一致
@@ -664,27 +731,34 @@ export const useAppStore = defineStore('app', {
         await this.loadCompetitionEntries(targetId).catch(() => undefined)
       }, '正式赛程已生成')
     },
-    async selectCompetition(id: string) {
+    async selectCompetition(id: string, management = false) {
       this.selectedCompetitionId = id
-      await this.loadCompetitionDetail(id)
+      await this.loadCompetitionDetail(id, management)
     },
-    async loadCompetitionDetail(id?: string) {
+    async loadCompetitionDetail(id?: string, management = false) {
       const targetId = id || this.selectedCompetitionId
       if (!targetId) return
-      const [detail, schedule, entriesResult, myEntry] = await Promise.all([
-        api.get<Competition>(`/competitions/${targetId}`),
-        api.get<Match[]>(`/competitions/${targetId}/schedule`).catch(() => []),
-        api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`)
-          .then(items => ({ ok: true as const, items: items || [] }))
-          .catch(() => ({ ok: false as const, items: [] as CompetitionEntry[] })),
-        this.signedIn ? api.get<CompetitionEntry | null>(`/competitions/${targetId}/entries/me`).catch(() => null) : Promise.resolve(null)
+      const revision = ++this.competitionDetailRevision
+      this.scheduleStatus = 'loading'
+      this.entriesStatus = this.canManage || management ? 'loading' : 'idle'
+      this.myEntryStatus = this.signedIn ? 'loading' : 'idle'
+      const signedIn = this.signedIn
+      const [detail, schedule, entriesResult, myEntry] = await Promise.allSettled([
+        api.get<Competition>(`${management ? '/admin' : ''}/competitions/${targetId}`),
+        api.get<Match[]>(`/competitions/${targetId}/schedule`),
+        this.canManage || management ? api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`) : Promise.resolve([]),
+        signedIn ? api.get<CompetitionEntry | null>(`/competitions/${targetId}/entries/me`) : Promise.resolve(null)
       ])
-      this.selectedCompetition = detail
-      this.schedule = schedule || []
-      this.entries = entriesResult.items
-      this.entriesStatus = !entriesResult.ok ? 'error' : this.entries.length ? 'success' : 'empty'
-      this.myEntry = myEntry || null
-      this.syncJoinedIds(targetId, Boolean(this.myEntry))
+      if (revision !== this.competitionDetailRevision) return
+      if (detail.status === 'rejected') throw detail.reason
+      this.selectedCompetition = detail.value
+      this.schedule = schedule.status === 'fulfilled' ? schedule.value || [] : []
+      this.scheduleStatus = schedule.status === 'rejected' ? 'error' : this.schedule.length ? 'success' : 'empty'
+      this.entries = entriesResult.status === 'fulfilled' ? entriesResult.value || [] : []
+      this.entriesStatus = entriesResult.status === 'rejected' ? 'error' : this.entries.length ? 'success' : 'empty'
+      this.myEntry = myEntry.status === 'fulfilled' ? myEntry.value || null : null
+      this.myEntryStatus = myEntry.status === 'rejected' ? 'error' : this.myEntry ? 'success' : 'empty'
+      if (signedIn && myEntry.status === 'fulfilled') this.syncJoinedIds(targetId, ['APPROVED', 'PENDING'].includes(this.myEntry?.status || ''))
       this.selectedCompetitionId = targetId
     },
     /** 以服务端返回的本人报名记录为准，同步本地用于列表渲染的收藏式状态。 */
@@ -694,27 +768,28 @@ export const useAppStore = defineStore('app', {
       if (!joined && contained) this.joinedCompetitionIds = this.joinedCompetitionIds.filter(item => item !== id)
       uni.setStorageSync('joinedCompetitionIds', this.joinedCompetitionIds)
     },
-    async competitionCommand(action: 'publish' | 'close-registration' | 'arrange' | 'start' | 'enter-result-confirming' | 'finalize', seed?: number) {
+    async competitionCommand(action: 'publish' | 'close-registration' | 'arrange' | 'start' | 'enter-result-confirming' | 'finalize' | 'cancel', seed?: number, reason?: string) {
       const id = this.selectedCompetitionId
       if (!id) return
       await this.run(async () => {
-        const body = action === 'arrange' ? { seed: seed ?? Date.now() } : undefined
+        const body = action === 'arrange' ? { seed: seed ?? Date.now() } : action === 'cancel' ? { reason } : undefined
         await api.post(`/admin/competitions/${id}/${action}`, body)
-        await this.loadCompetitionDetail(id)
+        await this.loadCompetitionDetail(id, true).catch(() => undefined)
         await this.loadCompetitions().catch(() => undefined)
-        if (action === 'finalize') await this.loadPrivate()
+        if (action === 'finalize') await this.loadPrivate().catch(() => undefined)
       }, {
         publish: '已发布赛事',
         'close-registration': '报名已关闭',
         arrange: '赛程已生成',
         start: '赛事已开始',
         'enter-result-confirming': '已进入最终确认',
-        finalize: '赛事已完成并结算'
+        finalize: '赛事已完成并结算',
+        cancel: '赛事已取消'
       }[action])
     },
-    async joinCompetition(id: string) {
+    async joinCompetition(id: string, examIdentity?: { realName: string; studentNumber: string }) {
       await this.run(async () => {
-        await api.post(`/competitions/${id}/entries`)
+        await api.post(`/competitions/${id}/entries`, examIdentity)
         await this.loadCompetitionDetail(id).catch(() => this.syncJoinedIds(id, true))
       }, '报名成功，当前状态以赛事方审核结果为准')
     },
@@ -724,43 +799,16 @@ export const useAppStore = defineStore('app', {
         await this.loadCompetitionDetail(id).catch(() => this.syncJoinedIds(id, false))
       }, '已退出报名')
     },
-    async scoreMatch(match: Match, games?: Array<{ a: number; b: number }>) {
+    async scoreMatch(match: Match, games: Array<{ a: number; b: number }>) {
       await this.run(async () => {
-        if (match.status === 'READY') {
-          await api.post(`/admin/matches/${match.id}/start`)
-          const fresh = await api.get<Match>(`/matches/${match.id}`)
-          match = fresh
-        }
-        const winsNeeded = Math.floor(match.best_of / 2) + 1
-        await api.put(`/admin/matches/${match.id}/score`, {
-          version: match.version,
-          games: games || Array.from({ length: winsNeeded }, () => ({ a: 11, b: 7 }))
-        })
-        await this.loadCompetitionDetail()
-      }, '比分已录入并自动晋级')
+        await api.put(`/admin/matches/${match.id}/score`, { version: match.version, games })
+      }, '比赛结果已保存')
     },
-    async publishAnnouncement(payload?: { title: string; content: string; visibility: string }) {
-      await this.run(async () => {
-        await api.post('/admin/announcements', payload || {
-          title: '开源乓协活动提醒',
-          content: '本公告来自移动端真实 API。',
-          visibility: 'PUBLIC'
-        })
-        await this.loadAnnouncements().catch(() => undefined)
-      }, '公告已发布')
-    },
-    async createPlayPost(payload?: Record<string, unknown>) {
-      await this.run(async () => {
-        await api.post('/play-posts', payload || {
-          title: '今晚约球，单打练习',
-          content: '轻松练球，欢迎报名。',
-          visibility: 'PUBLIC',
-          maxParticipants: 4,
-          location: '开源乓协球台',
-          contact: '站内通知',
-          eventTime: nowIso(4 * 60 * 60_000)
-        })
-        await this.loadPlayPosts().catch(() => undefined)
+    async createPlayPost(payload: Record<string, unknown>) {
+      return this.run(async () => {
+        const created = await api.post<{ id: string }>('/play-posts', payload)
+        void this.loadPlayPosts().catch(() => undefined)
+        return created
       }, '约球已发布')
     },
     async joinPlayPost(id: string) {

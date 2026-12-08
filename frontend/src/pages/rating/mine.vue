@@ -3,8 +3,9 @@ import { computed, onMounted } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import LoadingState from '../../components/LoadingState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import { useAppStore } from '../../stores/app'
-import { formatDate } from '../../utils/ui'
+import { formatDate, go, signInFor } from '../../utils/ui'
 const store = useAppStore()
 onMounted(() => store.bootstrap())
 const rank = computed(() => store.rating ? store.leaderboard.findIndex((item) => item.user_id === store.rating?.user_id) + 1 : 0)
@@ -17,7 +18,25 @@ const reason = (item: any) => item.reason || (item.source_type === 'INITIAL' ? '
     <AppHeader title="我的积分" backable />
     <LoadingState v-if="store.ratingSummaryStatus === 'loading'" text="正在加载积分" />
     <view v-else-if="store.rating" class="rating-summary"><view><text class="summary-label">当前积分</text><text class="summary-score">{{ store.rating.current_rating }}</text></view><view class="summary-meta"><text>最高 {{ store.rating.highest_rating }}</text><text>排名 #{{ rank || '—' }}</text><text>{{ store.rating.rated_matches }} 场</text></view></view>
-    <view class="section"><text class="section-title">积分记录</text><EmptyState v-if="!store.ratingHistory.length" title="暂无积分变化" /><view v-else class="ledger"><view v-for="item in store.ratingHistory" :key="item.id" class="list-row"><view><text class="row-title">{{ reason(item) }}</text><text class="row-meta">{{ formatDate(item.created_at) }}</text></view><view class="ledger-value"><text :class="delta(item) >= 0 ? 'up' : 'down'">{{ delta(item) >= 0 ? '+' : '' }}{{ delta(item) }}</text><text class="row-meta">积分 {{ (item as any).rating_after ?? item.after_rating }}</text></view></view></view></view>
+    <ErrorState v-if="store.ratingSummaryStatus === 'error'" title="暂时无法加载当前积分" @retry="store.loadPrivate()" />
+    <view class="section">
+      <text class="section-title">积分记录</text>
+      <LoadingState v-if="store.ratingHistoryStatus === 'loading'" text="正在加载积分记录" />
+      <ErrorState v-else-if="store.ratingHistoryStatus === 'error'" title="暂时无法加载积分记录" @retry="store.loadPrivate()" />
+      <EmptyState v-else-if="!store.ratingHistory.length" :title="store.signedIn ? '暂无积分记录' : '登录后查看积分记录'"
+        :description="store.signedIn ? '只有正式成员的有效积分场次才会记分。' : ''"
+        :action="store.signedIn ? undefined : '去登录'" @action="signInFor('/pages/rating/mine')" />
+      <view v-else class="ledger">
+        <view v-for="item in store.ratingHistory" :key="item.id" class="list-row">
+          <view class="row-main">
+            <text class="row-title">{{ item.competition_title || reason(item) }}</text>
+            <text class="row-meta">{{ item.opponent_name ? `对手 ${item.opponent_name} · ` : '' }}{{ item.result === 'WIN' ? '胜 · ' : item.result === 'LOSS' ? '负 · ' : '' }}{{ formatDate(item.created_at) }}</text>
+            <button v-if="item.match_id" class="btn btn-text" @click="go('/pages/match/detail', { id: item.match_id })">查看计分场次</button>
+          </view>
+          <view class="ledger-value"><text :class="delta(item) >= 0 ? 'up' : 'down'">{{ delta(item) >= 0 ? '+' : '' }}{{ delta(item) }}</text><text class="row-meta">{{ item.rating_before ?? '—' }} → {{ item.rating_after ?? item.after_rating }}</text></view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 

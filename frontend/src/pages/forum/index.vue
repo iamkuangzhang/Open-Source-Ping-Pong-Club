@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -8,7 +9,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import { FORUM_CATEGORIES, useForumStore } from '../../stores/forum'
 import { useAppStore } from '../../stores/app'
-import { formatDate, go } from '../../utils/ui'
+import { activateOnKey, formatDate, go, signInFor } from '../../utils/ui'
 
 const forum = useForumStore()
 const store = useAppStore()
@@ -16,7 +17,6 @@ const tabs = computed(() => ['', ...FORUM_CATEGORIES])
 const loadedOnce = ref(false)
 
 const summaryOf = (content: string) => (content || '').replace(/\s+/g, ' ').slice(0, 80)
-const authorOf = (id?: string) => id ? `球友 ${id.slice(0, 5)}` : '匿名球友'
 const countText = computed(() => forum.total > 0 ? `共 ${forum.total} 个帖子` : '发帖交流，让球友看见你的想法')
 
 async function load(category = forum.category) {
@@ -33,7 +33,7 @@ onShow(() => {
 
 function compose() {
   if (!store.signedIn) {
-    go('/pages/auth/login')
+    signInFor()
     return
   }
   go('/pages/forum/create')
@@ -46,10 +46,10 @@ function open(id: string) {
 
 <template>
   <view class="app-shell no-tabs forum-page">
-    <AppHeader title="球友论坛" subtitle="发帖、回帖与内容治理" backable action="发帖" @action="compose" />
+    <AppHeader title="球友论坛" subtitle="聊比赛、练球和器材" backable :action="store.signedIn ? '我的举报' : undefined" @action="go('/pages/forum/my-reports')" />
 
-    <view class="segment" role="tablist">
-      <button v-for="item in tabs" :key="item || 'ALL'" :class="['segment-item', { active: forum.category === item }]" @click="load(item)">{{ item || '全部' }}</button>
+    <view class="segment" role="group" aria-label="论坛分类">
+      <AppSegmentOption v-for="item in tabs" :key="item || 'ALL'" :label="item || '全部'" :active="forum.category === item" @select="load(item)" />
     </view>
 
     <text class="list-caption">{{ countText }}</text>
@@ -66,7 +66,7 @@ function open(id: string) {
           </view>
           <text class="post-title">{{ item.title }}</text>
           <text class="post-summary">{{ summaryOf(item.content) }}</text>
-          <view class="post-foot"><text class="post-author">{{ authorOf(item.author_user_id) }}</text><AppIcon name="chevron-right" size="sm" /></view>
+          <view class="post-foot"><text class="post-author">{{ item.author_nickname || '球友' }}</text><AppIcon name="chevron-right" size="sm" /></view>
         </view>
         <view v-if="forum.posts.length" class="list-more">
           <button v-if="forum.hasMore" class="btn btn-secondary btn-small" :disabled="forum.loadingMore" @click="forum.loadMore()">{{ forum.loadingMore ? '正在加载' : '加载更多' }}</button>
@@ -76,7 +76,7 @@ function open(id: string) {
     </view>
 
     <view v-if="forum.error && forum.listStatus === 'success'" class="notice notice-error">{{ forum.error }}</view>
-    <button class="fab" aria-label="发帖" @click="compose"><AppIcon name="add" /></button>
+    <button class="fab" role="button" tabindex="0" aria-label="发帖" @click="compose" @keydown="activateOnKey($event, compose)"><AppIcon name="add" /></button>
   </view>
 </template>
 

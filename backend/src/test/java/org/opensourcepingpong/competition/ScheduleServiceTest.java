@@ -100,8 +100,10 @@ class ScheduleServiceTest {
   }
 
   @Test void confirmingRejectsWhenMatchesRemainIncomplete() {
-    when(jdbc.queryForObject(startsWith("select count(*) from matches"),
-        eq(Integer.class), eq(competition))).thenReturn(2);
+    when(jdbc.queryForList(startsWith("select status from competitions"), eq(competition)))
+        .thenReturn(List.of(Map.of("status", "RUNNING")));
+    when(jdbc.queryForMap(contains("filter (where status<>'COMPLETED')"), eq(competition)))
+        .thenReturn(Map.of("total", 6L, "pending", 2L));
 
     assertEquals("COMPETITION_MATCHES_INCOMPLETE", assertThrows(BusinessException.class,
         () -> service.confirming(manager, competition)).code());

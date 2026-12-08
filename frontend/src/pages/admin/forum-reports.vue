@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -120,13 +121,9 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
         <text class="queue-summary-text">举报总数 {{ store.forumReportCounts.PENDING + store.forumReportCounts.HIDDEN + store.forumReportCounts.DISMISSED }} · 待处理 {{ store.forumReportCounts.PENDING }}</text>
         <button class="btn btn-text btn-small" @click="refresh()">刷新</button>
       </view>
-      <view class="segment report-filters" role="tablist">
-        <button
-          v-for="item in filters"
-          :key="item.key"
-          :class="['segment-item', { active: activeFilter === item.key }]"
-          @click="switchFilter(item.key)"
-        >{{ item.label }} {{ store.forumReportCounts[item.key] }}</button>
+      <view class="segment report-filters" role="group" aria-label="举报处理状态">
+        <AppSegmentOption v-for="item in filters" :key="item.key" :label="`${item.label} ${store.forumReportCounts[item.key]}`"
+          :active="activeFilter === item.key" @select="switchFilter(item.key)" />
       </view>
 
       <view v-if="store.success" class="notice notice-success">{{ store.success }}</view>
@@ -159,7 +156,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
             <button
               v-if="report.post_status === 'PUBLISHED'"
               class="btn btn-text btn-small"
-              @click="go('/pages/community/post-detail', { id: report.post_id })"
+              @click="go('/pages/forum/detail', { id: report.post_id })"
             >查看</button>
           </view>
 
@@ -169,7 +166,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
               <textarea
                 v-model="notes[report.id]"
                 class="textarea handle-note"
-                placeholder="填写处理说明，例如：已核实为广告内容，予以隐藏"
+                placeholder-class="form-placeholder" placeholder="填写处理说明，例如：已核实为广告内容，予以隐藏"
                 :maxlength="500"
                 auto-height
               />

@@ -124,9 +124,13 @@ backend\mvnw.cmd package
 powershell -ExecutionPolicy Bypass -File scripts\e2e-v1-local.ps1
 powershell -ExecutionPolicy Bypass -File scripts\verify-play-post-local.ps1
 powershell -ExecutionPolicy Bypass -File scripts\verify-community-release-local.ps1
+powershell -ExecutionPolicy Bypass -File scripts\verify-hardening-local.ps1
 ```
 
 E2E 与 QA 数据使用明确测试前缀，验证脚本不会删除来源不明的数据。
+产品回归脚本 `verify-hardening-local.ps1` 使用已构建的后端包和 `backend/.env.local`，
+在本机临时 PostgreSQL Schema 中从零运行 Flyway、检查 PostgreSQL / Redis 健康并实跑 HTTP 流程。
+脚本结束后只清理它本次创建的 Schema。不用在日常使用的数据库 Schema 中生成演示记录。
 
 ## 前端构建
 

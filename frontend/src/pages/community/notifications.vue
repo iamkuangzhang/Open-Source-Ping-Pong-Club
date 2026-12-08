@@ -1,19 +1,26 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import { useAppStore } from '../../stores/app'
 import type { AppNotification } from '../../stores/app'
-import { formatDate, go } from '../../utils/ui'
+import { activateOnKey, formatDate, go, signInFor } from '../../utils/ui'
 
 const store = useAppStore()
 const unread = computed(() => store.unreadNotificationCount)
-const total = computed(() => store.notifications.length)
-const subtitle = computed(() => total.value
-  ? `共 ${total.value} 条 · 未读 ${unread.value} 条`
-  : '报名、审核和比赛通知会显示在这里')
+const pending = ref(false)
+const subtitle = computed(() => !store.notifications.length ? undefined
+  : unread.value ? `${unread.value} 条未读` : '没有未读通知')
+
+function relatedPath(item: AppNotification) {
+  if (item.related_type === 'MEMBERSHIP') return '/pages/membership/apply'
+  if (!item.related_id) return ''
+  if (item.related_type === 'COMPETITION') return `/pages/competition/detail?id=${encodeURIComponent(item.related_id)}`
+  if (item.related_type === 'PLAY') return `/pages/play/detail?id=${encodeURIComponent(item.related_id)}`
+  return ''
+}
 
 onMounted(async () => {
   store.success = ''
@@ -22,22 +29,29 @@ onMounted(async () => {
 })
 
 async function markRead(item: AppNotification) {
-  if (item.read_at) return
+  if (pending.value) return
+  pending.value = true
   try {
-    await store.readNotification(item.id)
-  } catch {
-    uni.showToast({ title: '标记已读失败，请稍后重试', icon: 'none' })
+    if (!item.read_at) {
+      try { await store.readNotification(item.id) }
+      catch { uni.showToast({ title: '标记已读失败，请稍后重试', icon: 'none' }) }
+    }
+    const target = relatedPath(item)
+    if (target) go(target)
+  } finally {
+    pending.value = false
   }
 }
 
 async function markAll() {
-  if (!unread.value) return
+  if (!unread.value || pending.value) return
+  pending.value = true
   try {
     await store.readAllNotifications()
     uni.showToast({ title: '已全部标记为已读', icon: 'none' })
   } catch {
     uni.showToast({ title: '操作失败，请稍后重试', icon: 'none' })
-  }
+  } finally { pending.value = false }
 }
 
 async function retry() {
@@ -52,6 +66,7 @@ async function retry() {
       :subtitle="subtitle"
       backable
       :action="unread ? '全部已读' : undefined"
+      action-label="全部标为已读"
       @action="markAll"
     />
 
@@ -61,12 +76,9 @@ async function retry() {
       description="通知与账号绑定，仅本人可见"
       icon="notification"
       action="去登录"
-      @action="go('/pages/auth/login')"
+      @action="signInFor('/pages/community/notifications')"
     />
     <template v-else>
-      <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
-      <view v-if="unread" class="unread-tip">你有 {{ unread }} 条未读通知，点击单条即可标记为已读</view>
-
       <LoadingState v-if="store.notificationsStatus === 'loading'" variant="list" :rows="3" text="正在加载通知" />
       <ErrorState
         v-else-if="store.notificationsStatus === 'error'"
@@ -84,7 +96,11 @@ async function retry() {
           v-for="item in store.notifications"
           :key="item.id"
           :class="['notification', { unread: !item.read_at }]"
+          :role="!item.read_at || relatedPath(item) ? 'button' : undefined"
+          :tabindex="!item.read_at || relatedPath(item) ? 0 : undefined"
+          :aria-disabled="pending && (!item.read_at || !!relatedPath(item))"
           @click="markRead(item)"
+          @keydown="activateOnKey($event, () => markRead(item))"
         >
           <view class="dot" />
           <view class="notification-main">
@@ -94,26 +110,26 @@ async function retry() {
             </view>
             <text class="content">{{ item.content }}</text>
             <text class="time">{{ formatDate(item.created_at) }}</text>
+            <text v-if="relatedPath(item)" class="row-meta link">查看详情</text>
+            <text v-else-if="!item.read_at" class="row-meta link">标为已读</text>
           </view>
         </view>
       </view>
 
-      <text v-if="store.notifications.length" class="footnote">通知按账号隔离，仅显示当前登录账号的记录，已读状态仅影响本人。</text>
     </template>
   </view>
 </template>
 
 <style scoped>
-.unread-tip { margin: .5rem 0 .25rem; padding: .6rem .75rem; color: #856816; background: #faf3d7; border-radius: .55rem; font-size: .8125rem; line-height: 1.5; }
 .notification-list { margin-top: .5rem; border-top: 1px solid #e2e7e3; }
 .notification { display: grid; padding: 1rem 0; border-bottom: 1px solid #e2e7e3; grid-template-columns: .75rem 1fr; }
+.notification:focus-visible { outline: 2px solid #365148; outline-offset: 2px; }
 .notification.unread .row-title { color: #173f35; }
 .dot { width: .4rem; height: .4rem; margin-top: .45rem; border-radius: 50%; background: transparent; }
 .notification.unread .dot { background: #c9a742; }
 .notification-main { min-width: 0; }
 .notification-head { display: flex; align-items: center; gap: .4rem; }
-.unread-badge { flex: 0 0 auto; padding: 0 .4rem; color: #856816; background: #faf3d7; border-radius: 999px; font-size: .6875rem; font-weight: 700; line-height: 1.5; }
-.content, .time { display: block; margin-top: .35rem; color: #66706b; font-size: .8125rem; line-height: 1.55; }
-.time { color: #87908b; font-size: .75rem; }
-.footnote { display: block; margin-top: 1.25rem; color: #87908b; font-size: .75rem; line-height: 1.5; }
+.unread-badge { flex: 0 0 auto; padding: 0 .4rem; color: #765a12; background: #faf3d7; border-radius: 999px; font-size: .75rem; font-weight: 700; line-height: 1.5; }
+.content, .time { display: block; margin-top: .35rem; color: #66706b; font-size: .8125rem; line-height: 1.55; overflow-wrap: anywhere; }
+.time { font-size: .75rem; }
 </style>

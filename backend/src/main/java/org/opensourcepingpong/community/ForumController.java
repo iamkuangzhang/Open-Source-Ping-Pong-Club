@@ -24,7 +24,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 public class ForumController {
   private static final String POST_FIELDS =
-      "id, author_user_id, category, title, content, status, created_at, updated_at";
+      "id, author_user_id, category, title, content, status, created_at, updated_at, "
+          + "(select nickname from user_profiles where user_id=forum_posts.author_user_id) as author_nickname";
   private final JdbcTemplate jdbc;
   private final AuthorizationService authorization;
 
@@ -83,7 +84,8 @@ public class ForumController {
   ApiResponse<Page> comments(@PathVariable UUID postId, @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "20") int size) {
     visiblePost(postId, true);
-    return page("id, post_id, author_user_id, content, created_at",
+    return page("id, post_id, author_user_id, content, created_at, "
+            + "(select nickname from user_profiles where user_id=forum_comments.author_user_id) as author_nickname",
         " from forum_comments where post_id=? and deleted_at is null", "created_at, id", page, size, postId);
   }
 
@@ -136,6 +138,16 @@ public class ForumController {
         select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
         from forum_reports where id=? and reporter_user_id=?
         """, "FORUM_REPORT_NOT_FOUND", reportId, principal.userId()));
+  }
+
+  @GetMapping("/forum/reports/me")
+  ApiResponse<Page> myReports(@AuthenticationPrincipal AuthPrincipal principal,
+      @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
+    return page("""
+        r.id, r.post_id, r.reason, r.status, r.created_at, r.reviewed_at, r.review_note,
+        p.title as post_title, p.status as post_status
+        """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.reporter_user_id=?",
+        "r.created_at desc, r.id desc", page, size, principal.userId());
   }
 
   @GetMapping("/forum/posts/{postId}/reports/me")

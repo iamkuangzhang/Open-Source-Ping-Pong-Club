@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
-import { back } from '../utils/ui'
+import { activateOnKey, back } from '../utils/ui'
 
 withDefaults(defineProps<{
   title: string
   subtitle?: string
   backable?: boolean
+  backAction?: () => void
   action?: string
   actionIcon?: string
   actionLabel?: string
@@ -17,7 +18,8 @@ defineEmits<{ action: [] }>()
 
 <template>
   <view :class="['app-header', { branded, backable }]">
-    <button v-if="backable" class="header-icon-button header-back" aria-label="返回" @click="back">
+    <button v-if="backable" class="header-icon-button header-back" role="button" tabindex="0" aria-label="返回"
+      @click="(backAction || back)()" @keydown="activateOnKey($event, backAction || back)">
       <AppIcon name="back" />
     </button>
     <view v-if="branded" class="brand-seal" aria-hidden="true">
@@ -30,9 +32,12 @@ defineEmits<{ action: [] }>()
     </view>
     <button
       v-if="action || actionIcon"
-      class="header-icon-button header-action"
+      :class="['header-icon-button', 'header-action', { 'header-action-label': action && !actionIcon }]"
+      role="button"
+      tabindex="0"
       :aria-label="actionLabel || action || '页面操作'"
       @click="$emit('action')"
+      @keydown="activateOnKey($event, () => $emit('action'))"
     >
       <AppIcon v-if="actionIcon" :name="actionIcon" />
       <text v-else class="header-action-text">{{ action }}</text>
@@ -70,5 +75,6 @@ defineEmits<{ action: [] }>()
 .header-icon-button:active { background: #e8eeea !important; }
 .header-back { margin-left: -.55rem; }
 .header-action { margin-right: -.55rem; }
-.header-action-text { color: #173f35; font-size: .875rem; font-weight: 700; }
+.header-action-label { width: auto; padding: 0 .65rem; }
+.header-action-text { color: #173f35; font-size: .875rem; font-weight: 700; white-space: nowrap; }
 </style>

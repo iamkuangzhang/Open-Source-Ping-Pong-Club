@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.AuthorizationService;
 import org.opensourcepingpong.organization.RoleCode;
-import org.opensourcepingpong.user.UserService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -22,13 +21,13 @@ class MemberQrServiceTest {
   @SuppressWarnings("unchecked")
   private final ValueOperations<String, String> values = mock(ValueOperations.class);
   private final AuthorizationService roles = mock(AuthorizationService.class);
-  private final UserService users = mock(UserService.class);
+  private final MembershipApplicationRepository applications = mock(MembershipApplicationRepository.class);
   private MemberQrService service;
 
   @BeforeEach
   void setUp() {
     when(redis.opsForValue()).thenReturn(values);
-    service = new MemberQrService(memberships, redis, roles, users);
+    service = new MemberQrService(memberships, redis, roles, applications);
   }
 
   @Test
@@ -40,7 +39,7 @@ class MemberQrServiceTest {
 
     assertEquals(60, qr.expiresIn());
     assertFalse(qr.token().contains(user.toString()));
-    verify(values).set(startsWith("member:qr:"), eq(user.toString()), eq(Duration.ofSeconds(60)));
+    verify(values).set(startsWith("member:qr:"), startsWith(user+"|"), eq(Duration.ofSeconds(60)));
   }
 
   @Test
@@ -78,9 +77,12 @@ class MemberQrServiceTest {
   @Test
   void verificationReturnsOnlyPublicMemberIdentity() {
     UUID user = UUID.randomUUID();
-    when(values.get(anyString())).thenReturn(user.toString());
-    when(memberships.findByUserId(user)).thenReturn(Optional.of(new Membership(user, "OSC-0001")));
-    when(users.publicProfile(user)).thenReturn(new UserService.PublicUserView(user, "nick", "张三", "avatar"));
+    var active = new Membership(user,"OSC-0001");
+    when(values.get(anyString())).thenReturn(user+"|"+active.getUpdatedAt());
+    when(memberships.findByUserId(user)).thenReturn(Optional.of(active));
+    var approved = mock(MembershipApplication.class);
+    when(approved.getRealName()).thenReturn("张三");
+    when(applications.findFirstByUserIdAndStatusOrderByCreatedAtDescIdDesc(user, ApplicationStatus.APPROVED)).thenReturn(Optional.of(approved));
     when(roles.roles(user)).thenReturn(Set.of(RoleCode.MEMBER));
 
     var verification = service.verify("token");
@@ -89,6 +91,19 @@ class MemberQrServiceTest {
     assertEquals("OSC-0001", verification.memberNumber());
     assertEquals("MEMBER", verification.role());
     assertEquals("ACTIVE", verification.status());
+  }
+
+  @Test
+  void legacyMembershipWithoutApprovedApplicationDoesNotCertifyAName() {
+    UUID user = UUID.randomUUID();
+    var active = new Membership(user,"OSC-0001");
+    when(values.get(anyString())).thenReturn(user+"|"+active.getUpdatedAt());
+    when(memberships.findByUserId(user)).thenReturn(Optional.of(active));
+    when(roles.roles(user)).thenReturn(Set.of(RoleCode.PRESIDENT, RoleCode.ADVISOR));
+    var verification = service.verify("token");
+    assertNull(verification.name());
+    assertEquals("ACTIVE", verification.status());
+    assertEquals("ADVISOR", verification.role());
   }
 
   private static void setStatus(Membership membership, MembershipStatus status) throws Exception {

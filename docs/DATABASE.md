@@ -95,6 +95,8 @@ MEMBER / VICE_MINISTER / MINISTER / VICE_PRESIDENT / PRESIDENT / ADVISOR
 
 生效条件：revoked_at IS NULL。
 
+V21 对生效记录增加部分唯一索引：每个账号最多一个当前职务，会长、指导老师各最多一个在任者。历史兼任优先保留较高职务，多余记录标记为撤销；成员资格、积分和战绩不随职务迁移。
+
 ## 7. rating_accounts
 
 - user_id UUID PK

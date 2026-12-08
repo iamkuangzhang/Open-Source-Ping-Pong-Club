@@ -1,26 +1,29 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
+import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
-import { api } from '../../services/api'
-import type { Post } from '../../stores/app'
-import { formatDate } from '../../utils/ui'
+import { api, type ApiError } from '../../services/api'
+import { useAppStore, type Post } from '../../stores/app'
+import { formatDate, signInFor } from '../../utils/ui'
 
+const store = useAppStore()
 const item = ref<Post | null>(null)
 const postId = ref('')
 const loading = ref(true)
-const failed = ref(false)
+const problem = ref<'members' | 'missing' | 'network' | ''>('')
 
 async function load(id: string) {
   loading.value = true
-  failed.value = false
+  problem.value = ''
   item.value = null
   try {
     item.value = await api.get<Post>(`/announcements/${id}`)
-  } catch {
-    failed.value = true
+  } catch (error) {
+    const status = (error as ApiError).statusCode
+    problem.value = status === 403 || status === 401 ? 'members' : status === 404 ? 'missing' : 'network'
   } finally {
     loading.value = false
   }
@@ -28,11 +31,14 @@ async function load(id: string) {
 
 onLoad((query) => {
   postId.value = String(query?.id || '')
+})
+
+onShow(() => {
   if (postId.value) {
     void load(postId.value)
   } else {
     loading.value = false
-    failed.value = true
+    problem.value = 'missing'
   }
 })
 </script>
@@ -40,10 +46,14 @@ onLoad((query) => {
   <view class="app-shell no-tabs article-page">
     <AppHeader title="公告" backable />
     <LoadingState v-if="loading" text="正在加载公告" />
+    <EmptyState v-else-if="problem === 'members'" title="仅正式成员可查看"
+      :description="store.signedIn ? '当前账号没有查看权限。' : '如果你是正式成员，请登录后查看。'"
+      :action="store.signedIn ? undefined : '登录后查看'" @action="signInFor()" />
+    <EmptyState v-else-if="problem === 'missing'" title="公告已不可用" description="可以返回公告列表查看其他内容。" />
     <ErrorState
-      v-else-if="failed"
+      v-else-if="problem === 'network'"
       title="暂时无法加载公告"
-      description="公告可能已被删除，或网络连接异常"
+      description="请检查网络后重试。"
       @retry="load(postId)"
     />
     <article v-else-if="item">

@@ -10,6 +10,9 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.dao.ConcurrencyFailureException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -32,6 +35,20 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiResponse<Void>> methodNotSupported(HttpRequestMethodNotSupportedException exception) {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
             .body(ApiResponse.failure("METHOD_NOT_ALLOWED", "请求方法不受支持"));
+    }
+    @ExceptionHandler(NoResourceFoundException.class)
+    ResponseEntity<ApiResponse<Void>> noResource(NoResourceFoundException exception) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.failure("ROUTE_NOT_FOUND", "此服务不支持该功能"));
+    }
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiResponse<Void>> oversizedUpload(MaxUploadSizeExceededException exception) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+            .body(ApiResponse.failure("FILE_TOO_LARGE", "图片过大，请选择不超过 4 MB 的图片"));
+    }
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    ResponseEntity<ApiResponse<Void>> concurrentUpdate(ConcurrencyFailureException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ApiResponse.failure("CONCURRENT_UPDATE", "数据正在被其他操作修改，请刷新后重试"));
     }
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse<Void>> unexpected(Exception exception) {

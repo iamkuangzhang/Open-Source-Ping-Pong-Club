@@ -1,35 +1,112 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import AppSegmentOption from '../../components/AppSegmentOption.vue'
+import { ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
-import StatusBadge from '../../components/StatusBadge.vue'
+import AppIcon from '../../components/AppIcon.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import LoadingState from '../../components/LoadingState.vue'
-import { useAppStore, type MembershipApplication } from '../../stores/app'
+import ErrorState from '../../components/ErrorState.vue'
+import { adminError, memberAdmin } from '../../services/memberAdmin'
+import type { ApiError } from '../../services/api'
+import { useAppStore } from '../../stores/app'
+import { back, formatDate, go, reloadH5Route } from '../../utils/ui'
 
 const store = useAppStore()
-const selected = ref<MembershipApplication | null>(null)
-onMounted(() => store.bootstrap())
-async function review(approve: boolean) { if (!selected.value) return; try { await store.reviewApplication(selected.value.id, approve); selected.value = null } catch { /* Store renders feedback. */ } }
+const loading = ref(false)
+const listError = ref('')
+const unauthorized = ref(false)
+const result = ref('')
+const filter = ref<'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING')
+const tabs = [{ value: 'PENDING', label: '待审核' }, { value: 'APPROVED', label: '已通过' }, { value: 'REJECTED', label: '已拒绝' }] as const
+
+async function load() {
+  if (loading.value) return
+  store.initApi()
+  loading.value = true
+  listError.value = ''
+  unauthorized.value = false
+  try {
+    store.adminApplications = filter.value === 'PENDING' ? await memberAdmin.applications() : await memberAdmin.applicationHistory(filter.value)
+  } catch (error) {
+    store.adminApplications = []
+    unauthorized.value = (error as ApiError).statusCode === 401
+    listError.value = adminError(error, '暂时无法加载申请，请稍后重试')
+  } finally {
+    loading.value = false
+  }
+}
+function select(value: typeof filter.value) {
+  if (loading.value || value === filter.value) return
+  filter.value = value
+  void load()
+}
+
+function open(id: string) {
+  if (!id) return
+  const url = `/pages/admin/membership-review-detail?id=${encodeURIComponent(id)}`
+  // #ifdef H5
+  reloadH5Route(url)
+  // #endif
+  // #ifndef H5
+  uni.navigateTo({ url })
+  // #endif
+}
+
+function backToAdmin() {
+  // #ifdef H5
+  if (getCurrentPages().length < 2) { reloadH5Route('/pages/admin/index'); return }
+  // #endif
+  back()
+}
+
+function openOnKey(id: string, event: KeyboardEvent) {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  if (!event.repeat) open(id)
+}
+
+onLoad(query => {
+  const messages: Record<string, string> = { approved: '已通过入会申请', rejected: '已拒绝入会申请', processed: '这份申请已被处理' }
+  if (typeof query?.result === 'string' && Object.prototype.hasOwnProperty.call(messages, query.result)) result.value = messages[query.result]
+  if (query?.filter === 'APPROVED' || query?.filter === 'REJECTED') filter.value = query.filter
+})
+onShow(() => { void load() })
 </script>
 
 <template>
   <view class="app-shell no-tabs">
-    <AppHeader title="成员审核" subtitle="核对申请资料后完成审核" backable />
-    <LoadingState v-if="store.loading && !store.adminApplications.length" text="正在加载申请" />
-    <EmptyState v-else-if="!store.adminApplications.length" title="暂无待审核申请" description="新的申请会显示在这里" />
-    <view v-else class="review-list"><view v-for="item in store.adminApplications" :key="item.id" class="application" @click="selected = item"><view><text class="row-title">{{ item.realName || item.real_name || item.nickname || '申请人' }}</text><text class="row-meta">申请加入开源乓协</text></view><StatusBadge :status="item.status" /></view></view>
-    <view v-if="selected" class="sheet-mask" @click.self="selected = null"><view class="sheet"><view class="sheet-handle" /><text class="page-title">审核申请</text><view class="applicant"><text class="row-title">{{ selected.realName || selected.real_name || selected.nickname }}</text><text class="row-meta">当前状态：{{ selected.status }}</text></view><text class="review-note">请确认申请信息。审核通过后，申请人将成为正式成员并获得初始积分。</text><view class="sheet-actions"><button class="btn btn-secondary" @click="review(false)">拒绝</button><button class="btn btn-primary" @click="review(true)">通过</button></view></view></view>
+    <AppHeader title="成员审核" subtitle="处理待审核的入会申请" :back-action="backToAdmin" backable />
+    <view v-if="result" class="notice notice-success" role="status">{{ result }}</view>
+    <view class="segment" role="group" aria-label="入会申请状态">
+      <AppSegmentOption v-for="tab in tabs" :key="tab.value" :label="tab.label" :active="filter === tab.value"
+        :disabled="loading" @select="select(tab.value)" />
+    </view>
+    <view class="review-list">
+      <LoadingState v-if="loading" variant="list" text="正在加载待审核申请" />
+      <ErrorState v-else-if="listError" title="无法加载待审核申请" :description="listError"
+        :retry="unauthorized ? '登录' : true" @retry="unauthorized ? go('/pages/auth/login') : load()" />
+      <EmptyState v-else-if="!store.adminApplications.length" :title="filter === 'PENDING' ? '暂无待审核申请' : '暂无审核记录'"
+        :description="filter === 'PENDING' ? '新的申请会显示在这里' : '处理完的申请会显示在这里'" />
+      <view v-else class="surface">
+        <button v-for="item in store.adminApplications" :key="item.id" class="application"
+          role="button" tabindex="0" @click="open(item.id)" @keydown="openOnKey(item.id, $event)">
+          <view class="row-main"><text class="row-title">{{ item.realName || '申请人' }}</text><text class="row-meta">{{ formatDate(item.reviewedAt || item.createdAt) }}</text></view>
+          <view class="application-action"><text>{{ filter === 'PENDING' ? '去审核' : '查看记录' }}</text><AppIcon name="chevron-right" /></view>
+        </button>
+      </view>
+    </view>
   </view>
 </template>
 
 <style scoped>
-.review-list { border-top: 1px solid #e2e7e3; }
-.application { display: flex; min-height: 4.5rem; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem 0; border-bottom: 1px solid #e2e7e3; }
-.sheet-mask { position: fixed; z-index: 60; inset: 0; display: flex; align-items: flex-end; background: rgba(18, 25, 22, .35); }
-.sheet { width: 100%; max-width: 30rem; margin: 0 auto; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); background: #fff; border-radius: 1rem 1rem 0 0; }
-.sheet-handle { width: 2.5rem; height: .25rem; margin: 0 auto 1.25rem; border-radius: 999px; background: #d9ddda; }
-.applicant { margin-top: 1.25rem; padding: 1rem; background: #f5f6f4; border-radius: .75rem; }
-.review-note { display: block; margin: 1rem 0; color: #66706b; font-size: .8125rem; line-height: 1.6; }
-.sheet-actions { display: flex; gap: .75rem; }
-.sheet-actions .btn { flex: 1; }
+.application { display: flex; width: 100%; min-height: 3.5rem; align-items: center; justify-content: space-between; gap: .75rem; margin: 0; padding: .6rem 1rem; color: inherit; background: none; border-radius: 0; text-align: left; }
+.application:not(:first-child) { border-top: 1px solid #e7eae8; }
+.application:first-child { border-top-left-radius: .875rem; border-top-right-radius: .875rem; }
+.application:last-child { border-bottom-left-radius: .875rem; border-bottom-right-radius: .875rem; }
+.application::after { border: 0; pointer-events: none; }
+.application:active { background: #eef3f0; }
+.application:focus-visible { outline: 2px solid #1a5d48; outline-offset: -3px; }
+.row-title { overflow-wrap: anywhere; }
+.application-action { display: flex; flex: 0 0 auto; align-items: center; gap: .125rem; color: #173f35; font-size: .875rem; font-weight: 700; }
 </style>
