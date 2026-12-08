@@ -216,6 +216,7 @@ public class CommunityController {
   ApiResponse<Void> updateMarket(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id, @Valid @RequestBody Create r) {
     requireOwner(id, p.userId(), "MARKETPLACE", "MARKET_POST_NOT_FOUND", "MARKET_POST_NOT_OWNER");
     validateMarketImage(p.userId(), id, r);
+    validateRatingRange(r);
     int changed = jdbc.update("""
         update community_posts
         set title=?,content=?,visibility=?,expires_at=?,price=?,contact=?,
@@ -315,6 +316,7 @@ public class CommunityController {
   }
 
   private ApiResponse<Map<String, UUID>> create(UUID user, String type, String status, Create r) {
+    validateRatingRange(r);
     UUID id = UUID.randomUUID();
     jdbc.update("""
         insert into community_posts(id,post_type,title,content,author_user_id,status,visibility,expires_at,max_participants,event_time,location,contact,price,minimum_rating,maximum_rating,market_image_id)
@@ -336,8 +338,17 @@ public class CommunityController {
         || !r.eventTime().isAfter(Instant.now()) || r.location() == null || r.location().isBlank()) {
       throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "请填写未来的约球时间、地点和人数");
     }
+    validateRatingRange(r);
+  }
+
+  private static BusinessException invalidRatingRange() {
+    return new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "建议水平的最低积分不能高于最高积分");
+  }
+
+  /** Shared by announcements, meetups and marketplace posts, because they all persist the same rating columns. */
+  private static void validateRatingRange(Create r) {
     if (r.minimumRating() != null && r.maximumRating() != null && r.minimumRating() > r.maximumRating()) {
-      throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "建议水平的最低积分不能高于最高积分");
+      throw invalidRatingRange();
     }
   }
 

@@ -156,6 +156,32 @@ class CommunityControllerTest {
     verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post), eq("MEETUP"));
   }
 
+  @Test
+  void marketPostRejectsInvertedRatingRangeBeforeWriting() {
+    var request = new CommunityController.Create("闲置球拍", "九成新", "PUBLIC", null, null, null,
+        "球馆", "微信联系", "100", 1500, 1200, null);
+
+    var error = assertThrows(BusinessException.class, () -> controller.market(principal, request));
+
+    assertEquals("VALIDATION_ERROR", error.code());
+    assertEquals(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, error.status());
+    verify(jdbc, never()).update(anyString(), any(Object[].class));
+  }
+
+  @Test
+  void marketPostUpdateRejectsInvertedRatingRangeBeforeWriting() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(contains("status<>'DELETED' for update"), eq(post), eq("MARKETPLACE")))
+        .thenReturn(List.of(Map.of("author_user_id", user)));
+    var request = new CommunityController.Create("闲置球拍", "九成新", "PUBLIC", null, null, null,
+        "球馆", "微信联系", "100", 1500, 1200, null);
+
+    var error = assertThrows(BusinessException.class, () -> controller.updateMarket(principal, post, request));
+
+    assertEquals("VALIDATION_ERROR", error.code());
+    verify(jdbc, never()).update(anyString(), any(Object[].class));
+  }
+
   private static CommunityController.Create create(Integer maxParticipants) {
     return new CommunityController.Create("标题", "内容", "PUBLIC", null, maxParticipants, Instant.now().plusSeconds(3600), "球馆", "contact", "10");
   }
