@@ -166,6 +166,10 @@ public class CompetitionController {
     if (rows.isEmpty()) throw missing();
     var row = rows.getFirst();
     requireRegistrationOpen(row);
+    var existing = jdbc.queryForList("select status from competition_entries where competition_id=? and user_id=?", String.class, id, p.userId());
+    if (existing.stream().anyMatch(status -> !"CANCELLED".equals(status))) {
+      throw new BusinessException(HttpStatus.CONFLICT, "COMPETITION_ALREADY_REGISTERED", "你已提交报名");
+    }
     if ("MEMBERS_ONLY".equals(row.get("registration_scope"))) {
       Integer active = jdbc.queryForObject("select count(*) from memberships where user_id=? and status='ACTIVE'", Integer.class, p.userId());
       if (active == null || active == 0) throw new BusinessException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "仅限有效正式成员报名");
