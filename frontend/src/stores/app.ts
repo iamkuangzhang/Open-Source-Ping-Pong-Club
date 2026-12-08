@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api, apiConfig, type ApiError } from '../services/api'
+import { appendById } from '../utils/list'
 
 export type User = {
   id: string
@@ -319,6 +320,7 @@ export const useAppStore = defineStore('app', {
     forumPosts: [] as ForumPost[],
     forumPostsPage: 1,
     forumPostsPages: 1,
+    forumPostsLoadingMore: false,
     forumPost: null as ForumPost | null,
     forumPostStatus: 'idle' as SectionStatus,
     forumComments: [] as ForumComment[],
@@ -739,18 +741,31 @@ export const useAppStore = defineStore('app', {
       const targetId = id || this.selectedCompetitionId
       if (!targetId) return
       const revision = ++this.competitionDetailRevision
-      this.scheduleStatus = 'loading'
-      this.entriesStatus = this.canManage || management ? 'loading' : 'idle'
-      this.myEntryStatus = this.signedIn ? 'loading' : 'idle'
       const signedIn = this.signedIn
+      const managesEntries = this.canManage || management
+      this.scheduleStatus = 'loading'
+      this.entriesStatus = managesEntries ? 'loading' : 'idle'
+      this.myEntryStatus = signedIn ? 'loading' : 'idle'
       const [detail, schedule, entriesResult, myEntry] = await Promise.allSettled([
         api.get<Competition>(`${management ? '/admin' : ''}/competitions/${targetId}`),
         api.get<Match[]>(`/competitions/${targetId}/schedule`),
-        this.canManage || management ? api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`) : Promise.resolve([]),
+        managesEntries ? api.get<CompetitionEntry[]>(`/admin/competitions/${targetId}/entries`) : Promise.resolve([]),
         signedIn ? api.get<CompetitionEntry | null>(`/competitions/${targetId}/entries/me`) : Promise.resolve(null)
       ])
       if (revision !== this.competitionDetailRevision) return
-      if (detail.status === 'rejected') throw detail.reason
+      if (detail.status === 'rejected') {
+        // The detail request is the anchor of this page: without it every sub-section is unusable,
+        // so drop the previous competition and move the dependent sections into a retryable error,
+        // otherwise they would stay on "loading" forever and block actions such as closing registration.
+        this.selectedCompetition = null
+        this.schedule = []
+        this.entries = []
+        this.myEntry = null
+        this.scheduleStatus = 'error'
+        this.entriesStatus = managesEntries ? 'error' : 'idle'
+        this.myEntryStatus = signedIn ? 'error' : 'idle'
+        throw detail.reason
+      }
       this.selectedCompetition = detail.value
       this.schedule = schedule.status === 'fulfilled' ? schedule.value || [] : []
       this.scheduleStatus = schedule.status === 'rejected' ? 'error' : this.schedule.length ? 'success' : 'empty'
@@ -842,11 +857,13 @@ export const useAppStore = defineStore('app', {
       }, '已标记售出')
     },
     async loadForumPosts(page = 1, append = false) {
+      if (append && this.forumPostsLoadingMore) return
       if (!append) this.forumPostsStatus = 'loading'
+      else this.forumPostsLoadingMore = true
       try {
         const result = await api.get<PageResult<ForumPost>>(`/forum/posts?page=${page}&size=${FORUM_PAGE_SIZE}`)
         const items = result?.items || []
-        this.forumPosts = append ? [...this.forumPosts, ...items] : items
+        this.forumPosts = append ? appendById(this.forumPosts, items) : items
         this.forumPostsPage = result?.page || page
         this.forumPostsPages = Math.max(1, result?.pages || 1)
         this.forumPostsStatus = this.forumPosts.length ? 'success' : 'empty'
@@ -854,6 +871,8 @@ export const useAppStore = defineStore('app', {
         if (!append) this.forumPostsStatus = 'error'
         console.error('[forum-posts] load failed', error)
         throw error
+      } finally {
+        this.forumPostsLoadingMore = false
       }
     },
     async loadForumPost(postId: string) {

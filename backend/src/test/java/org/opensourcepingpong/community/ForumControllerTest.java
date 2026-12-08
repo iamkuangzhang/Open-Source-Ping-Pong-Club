@@ -51,7 +51,8 @@ class ForumControllerTest {
     assertEquals("FORUM_POST_NOT_FOUND", assertThrows(BusinessException.class, () -> forum.post(postId)).code());
     assertEquals("FORUM_POST_NOT_FOUND",
         assertThrows(BusinessException.class, () -> forum.comments(postId, 1, 20)).code());
-    verify(jdbc).queryForList(endsWith("where id=? and status='PUBLISHED'"), eq(postId));
+    // Detail and comment list share the same visibility filter and both read without taking a row lock.
+    verify(jdbc, times(2)).queryForList(endsWith("where id=? and status='PUBLISHED'"), eq(postId));
     verify(jdbc, never()).queryForObject(contains("forum_comments"), eq(Long.class), any(Object[].class));
   }
 
@@ -157,6 +158,18 @@ class ForumControllerTest {
         () -> forum.review(user, reportId,
             new ForumController.ReviewInput(ForumController.ReviewAction.DISMISS, "重复处理"))).code());
     verify(jdbc, never()).update(contains("insert into audit_logs"), any(Object[].class));
+  }
+
+  @Test
+  void publicCommentListReadsPostWithoutExclusiveRowLock() {
+    when(jdbc.queryForList(contains("from forum_posts where id=? and status='PUBLISHED'"), eq(postId)))
+        .thenReturn(List.of(Map.of("author_user_id", userId)));
+    when(jdbc.queryForObject(contains("from forum_comments"), eq(Long.class), any(Object[].class))).thenReturn(0L);
+
+    forum.comments(postId, 1, 20);
+
+    verify(jdbc, never()).queryForList(contains("for update"), eq(postId));
+    verify(jdbc).queryForList(contains("from forum_posts where id=? and status='PUBLISHED'"), eq(postId));
   }
 
   private void publishedPost(UUID author) {

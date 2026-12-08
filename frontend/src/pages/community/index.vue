@@ -35,6 +35,15 @@ onShow(() => {
   void Promise.allSettled([store.loadAnnouncements(), store.loadMarketPosts(), ...(tab.value === 'FORUM' ? [store.loadForumPosts()] : [])])
 })
 
+async function loadMoreForum() {
+  if (store.forumPostsLoadingMore) return
+  try {
+    await store.loadForumPosts(store.forumPostsPage + 1, true)
+  } catch {
+    uni.showToast({ title: '加载更多失败，请稍后重试', icon: 'none' })
+  }
+}
+
 function publishMarket() {
   const path = '/pages/community/market-create'
   if (store.signedIn) go(path)
@@ -91,7 +100,7 @@ function retryCurrent() {
             </view>
             <AppIcon name="chevron-right" size="sm" />
           </view>
-          <button v-if="store.forumPostsPage < store.forumPostsPages" class="btn btn-secondary btn-block load-more" @click="store.loadForumPosts(store.forumPostsPage + 1, true)">加载更多帖子</button>
+          <button v-if="store.forumPostsPage < store.forumPostsPages" class="btn btn-secondary btn-block load-more" :disabled="store.forumPostsLoadingMore" @click="loadMoreForum">{{ store.forumPostsLoadingMore ? '正在加载…' : '加载更多帖子' }}</button>
         </view>
       </template>
 

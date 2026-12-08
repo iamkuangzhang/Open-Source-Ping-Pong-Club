@@ -245,6 +245,50 @@ class CompetitionControllerTest {
         any(org.springframework.jdbc.core.PreparedStatementSetter.class));
   }
 
+  @Test void directApprovalStoresApprovedAtSoTheRosterKeepsItsTimeline() throws Exception {
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(openRow()));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(0);
+    var setter = org.mockito.ArgumentCaptor.forClass(org.springframework.jdbc.core.PreparedStatementSetter.class);
+
+    controller.enter(principal, competition, null);
+
+    verify(jdbc).update(startsWith("insert into competition_entries"), setter.capture());
+    var statement = mock(java.sql.PreparedStatement.class);
+    setter.getValue().setValues(statement);
+    verify(statement).setString(4, "APPROVED");
+    verify(statement).setTimestamp(eq(6), any(Timestamp.class));
+  }
+
+  @Test void pendingRegistrationKeepsApprovedAtEmpty() throws Exception {
+    Map<String,Object> row = openRow();
+    row.put("registration_requires_review", true);
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(0);
+    var setter = org.mockito.ArgumentCaptor.forClass(org.springframework.jdbc.core.PreparedStatementSetter.class);
+
+    controller.enter(principal, competition, null);
+
+    verify(jdbc).update(startsWith("insert into competition_entries"), setter.capture());
+    var statement = mock(java.sql.PreparedStatement.class);
+    setter.getValue().setValues(statement);
+    verify(statement).setString(4, "PENDING");
+    verify(statement).setNull(6, java.sql.Types.TIMESTAMP);
+  }
+
+  @Test void resumingACancelledEntryRestoresApprovedAtForDirectApproval() {
+    Map<String,Object> row = openRow();
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(0);
+    when(jdbc.update(startsWith("update competition_entries set status=?"), any(Object[].class))).thenReturn(1);
+
+    controller.enter(principal, competition, null);
+
+    verify(jdbc).update(startsWith("update competition_entries set status=?"),
+        eq("APPROVED"), any(Timestamp.class), isNull(), isNull(), eq(competition), eq(user));
+    verify(jdbc, never()).update(startsWith("insert into competition_entries"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+  }
+
   private static Map<String,Object> openRow() {
     Map<String,Object> row = new HashMap<>();
     row.put("status", "REGISTRATION");

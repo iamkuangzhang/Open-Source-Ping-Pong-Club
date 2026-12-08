@@ -83,7 +83,8 @@ public class ForumController {
   @Transactional
   ApiResponse<Page> comments(@PathVariable UUID postId, @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "20") int size) {
-    visiblePost(postId, true);
+    // A public read path must not take an exclusive row lock; only the write endpoints need it.
+    visiblePost(postId, false);
     return page("id, post_id, author_user_id, content, created_at, "
             + "(select nickname from user_profiles where user_id=forum_comments.author_user_id) as author_nickname",
         " from forum_comments where post_id=? and deleted_at is null", "created_at, id", page, size, postId);
