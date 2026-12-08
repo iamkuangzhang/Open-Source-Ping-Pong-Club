@@ -35,6 +35,15 @@ class CompetitionControllerTest {
     verify(jdbc).queryForList(contains("status<>'DRAFT'"));
   }
 
+  @Test void publicGroupsExcludeDraftsAndDraftCancellations() {
+    when(jdbc.queryForList(contains("c.status<>'DRAFT'"), eq(competition))).thenReturn(List.of());
+
+    controller.groups(competition);
+
+    verify(jdbc).queryForList(contains("from competitions c"), eq(competition));
+    verify(jdbc).queryForList(contains("status<>'DRAFT' and not c.cancelled_from_draft"), eq(competition));
+  }
+
   @Test void publicCompetitionDetailExcludesDrafts() {
     when(jdbc.queryForList(contains("status<>'DRAFT'"), eq(competition))).thenReturn(List.of());
 
