@@ -114,6 +114,24 @@ Refresh Token：30 天
 - POST `/admin/competitions/{id}/cancel`（可附 `reason`；已报名球友接收站内通知）
 - PUT `/admin/competitions/{id}/groups/{groupId}/tie-break`（提交同一并列名次的全部 `orderedUserIds` 和 `reason`）
 - GET `/admin/competitions/{id}/exam-results`（已完成的考试赛；仅具备赛事管理权限的创建者或指导老师可下载 XLSX）
+- GET `/admin/competitions/{id}/table-board`（只读球台看板：按球台返回进行中与待打场次；具备赛事管理或比分录入权限可查）
+
+球台看板只读，返回结构：
+
+```json
+{
+  "competition_id": "…", "title": "…", "competition_status": "RUNNING",
+  "playing_count": 1, "ready_count": 3, "unscheduled_count": 2,
+  "tables": [{ "table_number": "1 号台", "playing": [ … ], "ready": [ … ] }],
+  "unscheduled": [ … ]
+}
+```
+
+- 只包含状态为 `READY`（待打）或 `PLAYING`（进行中）、且双方选手都已确定的场次；已完成场次不再出现。
+- 同一球台内进行中的场次排在前面，其余按 `scheduled_at` 升序（未填时间的排最后），再按轮次与场序兜底。
+- `table_number` 为空的场次归入 `unscheduled`，补上球台后自动归入对应球台；球台按数字前缀排序（`2 号台` 在 `10 号台` 之前）。
+- 接口不写入任何数据；开赛、录分、改期仍使用下面的单场比赛接口。
+
 
 ## 8. 比赛报名
 

@@ -106,6 +106,12 @@ const actions = computed(() => {
       enabled: status === 'RUNNING'
     },
     {
+      key: 'board',
+      title: '球台看板',
+      desc: '按球台查看待打与进行中的场次，只读',
+      enabled: ['READY', 'RUNNING'].includes(status || '')
+    },
+    {
       key: 'result',
       title: '结果确认',
       desc: detail.value?.competition_type === 'RATED' ? '核对赛果与预计积分变化' : '核对赛果与排名',
@@ -158,6 +164,7 @@ async function act(key: string) {
   if (key === 'entries') return go('/pages/competition/entries', { id: id.value })
   if (key === 'arrange') return go('/pages/competition/arrange', { id: id.value })
   if (key === 'score') return go(detail.value?.format === 'ROUND_ROBIN' ? '/pages/competition/groups' : '/pages/competition/bracket', { id: id.value, manage: 1 })
+  if (key === 'board') return go('/pages/competition/table-board', { id: id.value })
   if (key === 'settings') return go('/pages/competition/create', { id: id.value })
   if (key === 'control') return command(status === 'DRAFT' ? 'publish' : status === 'REGISTRATION' ? 'close-registration' : 'start')
   if (key === 'result') return go('/pages/competition/results-review', { id: id.value })
