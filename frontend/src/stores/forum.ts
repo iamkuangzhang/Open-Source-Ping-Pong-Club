@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api, type ApiError } from '../services/api'
+import { appendById } from '../utils/list'
 
 export type ForumPost = {
   id: string
@@ -80,6 +81,7 @@ export const useForumStore = defineStore('forum', {
     commentsPages: 0,
     commentsTotal: 0,
     commentsStatus: 'idle' as ForumStatus,
+    commentsLoadingMore: false,
     submitting: false,
     error: '',
     success: ''
@@ -117,7 +119,7 @@ export const useForumStore = defineStore('forum', {
         const result = await api.get<ForumPage<ForumPost>>(`/forum/posts${query}`)
         if (revision !== this.listRevision) return
         const page = result || emptyPage<ForumPost>(this.size)
-        this.posts = reset ? page.items || [] : [...this.posts, ...(page.items || [])]
+        this.posts = reset ? page.items || [] : appendById(this.posts, page.items || [])
         this.page = page.page || target
         this.pages = page.pages || 0
         this.total = page.total || 0
@@ -161,22 +163,27 @@ export const useForumStore = defineStore('forum', {
     },
     async loadComments(postId: string, page = 1, append = false) {
       if (postId !== this.activePostId) return
+      if (append && this.commentsLoadingMore) return
       const revision = ++this.commentsRevision
       this.commentsStatus = append ? this.commentsStatus : 'loading'
+      if (append) this.commentsLoadingMore = true
       try {
         const result = await api.get<ForumPage<ForumComment>>(`/forum/posts/${postId}/comments?page=${page}&size=20`)
-          if (revision !== this.commentsRevision || postId !== this.activePostId) return
+        if (revision !== this.commentsRevision || postId !== this.activePostId) return
         const data = result || emptyPage<ForumComment>(20)
-        this.comments = append ? [...this.comments, ...(data.items || [])] : data.items || []
+        this.comments = append ? appendById(this.comments, data.items || []) : data.items || []
         this.commentsPage = data.page || page
         this.commentsPages = data.pages || 0
         this.commentsTotal = data.total || 0
         this.commentsStatus = this.comments.length ? 'success' : 'empty'
       } catch (error) {
         if (revision !== this.commentsRevision || postId !== this.activePostId) return
-        this.commentsStatus = 'error'
+        // 追加失败时保留已加载的评论，只给出可重试的提示，避免整页退化成错误态。
+        if (!append) this.commentsStatus = 'error'
         this.error = forumMessageOf(error)
         throw error
+      } finally {
+        this.commentsLoadingMore = false
       }
     },
     async createPost(payload: { category: string; title: string; content: string }) {

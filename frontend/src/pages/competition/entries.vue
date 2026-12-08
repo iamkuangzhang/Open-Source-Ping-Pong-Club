@@ -25,7 +25,8 @@ const filter = ref<EntryFilter>('ALL')
 const reviewingId = ref('')
 const failed = ref(false)
 
-const detail = computed(() => store.selectedCompetition)
+// 名单必须与当前路由的赛事绑定；store 里可能还留着上一场赛事的详情与名单。
+const detail = computed(() => store.selectedCompetition?.id === competitionId.value ? store.selectedCompetition : null)
 const capacity = computed(() => detail.value?.max_participants || 0)
 const registrationOpen = computed(() => detail.value?.status === 'REGISTRATION')
 const filteredEntries = computed<CompetitionEntry[]>(() => filter.value === 'ALL'
@@ -75,6 +76,10 @@ function entryName(entry: CompetitionEntry) {
 }
 
 async function review(entry: CompetitionEntry, approve: boolean) {
+  if (!detail.value) {
+    uni.showToast({ title: '赛事资料尚未就绪，请稍后重试', icon: 'none' })
+    return
+  }
   if (store.entriesStatus === 'error') {
     uni.showToast({ title: '名单加载失败，请重试后再审核', icon: 'none' })
     return

@@ -55,6 +55,13 @@ async function submitComment() {
   } catch { /* 错误提示由 store 与页面错误块共同呈现 */ }
 }
 
+async function loadMoreComments() {
+  if (forum.commentsLoadingMore) return
+  try {
+    await forum.loadComments(id.value, forum.commentsPage + 1, true)
+  } catch { /* 失败提示由 store.error 在页面内呈现，已加载的评论保留 */ }
+}
+
 function removePost() {
   uni.showModal({
     title: '删除帖子',
@@ -151,7 +158,7 @@ async function submitReport() {
             <text class="comment-body">{{ item.content }}</text>
             <button v-if="canModerateComment(item.author_user_id)" class="comment-delete" @click="removeComment(item.id)">删除</button>
           </view>
-          <button v-if="forum.commentsPage < forum.commentsPages" class="btn btn-text btn-small" @click="forum.loadComments(id, forum.commentsPage + 1, true)">查看更多评论</button>
+          <button v-if="forum.commentsPage < forum.commentsPages" class="btn btn-text btn-small" :disabled="forum.commentsLoadingMore" @click="loadMoreComments">{{ forum.commentsLoadingMore ? '正在加载…' : '查看更多评论' }}</button>
         </view>
       </view>
 
