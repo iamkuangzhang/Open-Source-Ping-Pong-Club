@@ -226,6 +226,13 @@ export type SectionStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error'
 
 function messageOf(error: unknown) {
   const apiError = error as ApiError
+  if (apiError.code === 'COMPETITION_FULL') {
+    // 同一错误码在报名（409）与管理员审核（422）两处使用，提示语必须分开，
+    // 否则报名者会看到「已通过人数」这类审核口径的文案，无法判断自己该做什么。
+    return apiError.statusCode === 422
+      ? '已通过人数已达赛事人数上限，无法再通过新的报名'
+      : '报名名额已满，暂时无法提交报名'
+  }
   const businessMessages: Record<string, string> = {
     AUTH_INVALID_CREDENTIALS: '账号或密码不正确',
     AUTH_ACCOUNT_DISABLED: '该账号已停用，请联系管理人员',
@@ -233,7 +240,6 @@ function messageOf(error: unknown) {
     SESSION_CHANGED: '账号已切换，请重新操作',
     COMPETITION_VERSION_CONFLICT: '赛事已被其他人更新，请先核对最新资料再保存',
     COMPETITION_ALREADY_REGISTERED: '你已经报名该赛事，无需重复提交',
-    COMPETITION_FULL: '已通过人数已达赛事人数上限，无法再通过新的报名',
     COMPETITION_REGISTRATION_CLOSED: '当前不在报名时间内，报名入口已关闭',
     ENTRY_NOT_FOUND: '未找到你的报名记录，可能已被赛事方移除',
     COMPETITION_INSUFFICIENT_PARTICIPANTS: '已通过审核的选手不足两人，暂时无法关闭报名'
@@ -803,10 +809,21 @@ export const useAppStore = defineStore('app', {
       }[action])
     },
     async joinCompetition(id: string, examIdentity?: { realName: string; studentNumber: string }) {
-      await this.run(async () => {
-        await api.post(`/competitions/${id}/entries`, examIdentity)
-        await this.loadCompetitionDetail(id).catch(() => this.syncJoinedIds(id, true))
-      }, '报名成功，当前状态以赛事方审核结果为准')
+      try {
+        await this.run(async () => {
+          await api.post(`/competitions/${id}/entries`, examIdentity)
+          await this.loadCompetitionDetail(id).catch(() => this.syncJoinedIds(id, true))
+        }, '报名成功，当前状态以赛事方审核结果为准')
+      } catch (error) {
+        // 服务端判定本人已有报名记录时，刷新本人报名状态，
+        // 避免提示「你已经报名」的同时按钮仍停在「立即报名」。
+        if ((error as ApiError).code === 'COMPETITION_ALREADY_REGISTERED') {
+          const message = this.error
+          await this.loadCompetitionDetail(id).catch(() => undefined)
+          this.error = message
+        }
+        throw error
+      }
     },
     async leaveCompetition(id: string) {
       await this.run(async () => {

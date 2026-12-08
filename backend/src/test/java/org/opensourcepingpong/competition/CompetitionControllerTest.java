@@ -152,6 +152,61 @@ class CompetitionControllerTest {
         () -> controller.enter(principal, competition, null)).code());
   }
 
+  @Test void rejectedEntryOnFullCompetitionStillReportsAlreadyRegistered() {
+    Map<String,Object> row = openRow();
+    row.put("max_participants", 2);
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForList(startsWith("select status from competition_entries"), eq(String.class), eq(competition), eq(user)))
+        .thenReturn(List.of("REJECTED"));
+
+    var error = assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition, null));
+
+    assertEquals("COMPETITION_ALREADY_REGISTERED", error.code());
+    assertEquals(org.springframework.http.HttpStatus.CONFLICT, error.status());
+    assertEquals("你已提交报名", error.getMessage());
+    verify(jdbc, never()).update(startsWith("insert into competition_entries"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+  }
+
+  @Test void alreadyRegisteredUserOnOpenCompetitionSkipsQuotaCheck() {
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(openRow()));
+    when(jdbc.queryForList(startsWith("select status from competition_entries"), eq(String.class), eq(competition), eq(user)))
+        .thenReturn(List.of("APPROVED"));
+
+    var error = assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition, null));
+
+    assertEquals("COMPETITION_ALREADY_REGISTERED", error.code());
+    verify(jdbc, never()).queryForObject(contains("count(*)"), eq(Integer.class), eq(competition));
+    verify(jdbc, never()).update(startsWith("insert into competition_entries"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+  }
+
+  @Test void alreadyRegisteredUserSkipsMembershipScopeCheck() {
+    Map<String,Object> row = openRow();
+    row.put("registration_scope", "MEMBERS_ONLY");
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForList(startsWith("select status from competition_entries"), eq(String.class), eq(competition), eq(user)))
+        .thenReturn(List.of("APPROVED"));
+
+    assertEquals("COMPETITION_ALREADY_REGISTERED", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition, null)).code());
+    verify(jdbc, never()).queryForObject(startsWith("select count(*) from memberships"),
+        eq(Integer.class), eq(user));
+  }
+
+  @Test void alreadyRegisteredExamEntrantWithoutIdentityGetsAlreadyRegistered() {
+    Map<String,Object> row = openRow();
+    row.put("competition_type", "EXAM");
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForList(startsWith("select status from competition_entries"), eq(String.class), eq(competition), eq(user)))
+        .thenReturn(List.of("APPROVED"));
+
+    assertEquals("COMPETITION_ALREADY_REGISTERED", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition, null)).code());
+  }
+
   @Test void withdrawalAfterDeadlineReturnsBusinessError() {
     Map<String,Object> row = openRow();
     row.put("registration_end", Timestamp.from(Instant.now().minusSeconds(60)));
