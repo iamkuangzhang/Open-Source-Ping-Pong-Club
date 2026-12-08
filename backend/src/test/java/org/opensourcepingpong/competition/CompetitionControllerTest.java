@@ -105,6 +105,44 @@ class CompetitionControllerTest {
         () -> controller.enter(principal, competition, null)).code());
   }
 
+  @Test void alreadyRegisteredUserOnFullCompetitionGetsAlreadyRegistered() {
+    Map<String,Object> row = openRow();
+    row.put("max_participants", 2);
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForList(startsWith("select status from competition_entries"), eq(String.class), eq(competition), eq(user)))
+        .thenReturn(List.of("APPROVED"));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(2);
+
+    assertEquals("COMPETITION_ALREADY_REGISTERED", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition, null)).code());
+    verify(jdbc, never()).update(startsWith("insert into competition_entries"),
+        any(org.springframework.jdbc.core.PreparedStatementSetter.class));
+  }
+
+  @Test void pendingRegistrationOnFullCompetitionGetsAlreadyRegistered() {
+    Map<String,Object> row = openRow();
+    row.put("max_participants", 2);
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForList(startsWith("select status from competition_entries"), eq(String.class), eq(competition), eq(user)))
+        .thenReturn(List.of("PENDING"));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(2);
+
+    assertEquals("COMPETITION_ALREADY_REGISTERED", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition, null)).code());
+  }
+
+  @Test void cancelledEntryOnFullCompetitionStillReportsFull() {
+    Map<String,Object> row = openRow();
+    row.put("max_participants", 2);
+    when(jdbc.queryForList(contains("for update"), eq(competition))).thenReturn(List.of(row));
+    when(jdbc.queryForList(startsWith("select status from competition_entries"), eq(String.class), eq(competition), eq(user)))
+        .thenReturn(List.of("CANCELLED"));
+    when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq(competition))).thenReturn(2);
+
+    assertEquals("COMPETITION_FULL", assertThrows(BusinessException.class,
+        () -> controller.enter(principal, competition, null)).code());
+  }
+
   @Test void withdrawalAfterDeadlineReturnsBusinessError() {
     Map<String,Object> row = openRow();
     row.put("registration_end", Timestamp.from(Instant.now().minusSeconds(60)));
