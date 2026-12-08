@@ -154,7 +154,15 @@ public class CompetitionController {
   @GetMapping("/competitions/{id}/bracket") ApiResponse<?> bracket(@PathVariable UUID id) {
     return ApiResponse.ok(jdbc.queryForList(PUBLIC_MATCHES + " and m.group_id is null order by m.round_number,m.match_number",id));
   }
-  @GetMapping("/competitions/{id}/groups") ApiResponse<?> groups(@PathVariable UUID id){return ApiResponse.ok(jdbc.queryForList("select g.id,g.name,g.group_order,gm.user_id,gm.position from competition_groups g join competition_stages s on s.id=g.stage_id left join competition_group_members gm on gm.group_id=g.id where s.competition_id=? order by g.group_order,gm.position",id));}
+  @GetMapping("/competitions/{id}/groups") ApiResponse<?> groups(@PathVariable UUID id){return ApiResponse.ok(jdbc.queryForList("""
+      select g.id,g.name,g.group_order,gm.user_id,gm.position
+      from competitions c
+      join competition_stages s on s.competition_id=c.id
+      join competition_groups g on g.stage_id=s.id
+      left join competition_group_members gm on gm.group_id=g.id
+      where c.id=? and c.status<>'DRAFT' and not c.cancelled_from_draft
+      order by g.group_order,gm.position
+      """,id));}
   @Transactional
   @PostMapping("/competitions/{id}/entries")
   ApiResponse<Void> enter(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id,
