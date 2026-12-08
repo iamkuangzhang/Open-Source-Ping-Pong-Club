@@ -24,8 +24,9 @@ const report = computed(() => store.forumReport?.post_id === id.value ? store.fo
 const action = computed(() => !detail.value ? undefined : isAuthor.value ? '编辑' : report.value ? '举报进度' : '举报')
 async function load() {
   forum.clearFeedback()
-  await Promise.allSettled([forum.loadPost(id.value), store.loadMyForumReport(id.value)])
-  if (forum.detailStatus === 'success') await forum.loadComments(id.value, 1, false).catch(() => undefined)
+  const postId = id.value
+  const [post] = await Promise.allSettled([forum.loadPost(postId), store.loadMyForumReport(postId)])
+  if (post.status === 'fulfilled' && post.value && forum.activePostId === postId) await forum.loadComments(postId, 1, false).catch(() => undefined)
 }
 
 onLoad((query) => {
