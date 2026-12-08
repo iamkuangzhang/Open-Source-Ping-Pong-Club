@@ -13,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.opensourcepingpong.common.api.BusinessException;
+import org.opensourcepingpong.competition.GroupStandingsService;
 import org.opensourcepingpong.organization.AuthorizationService;
 import org.opensourcepingpong.organization.Permission;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,7 +27,7 @@ class RatingSettlementServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new RatingSettlementService(jdbc, authorization);
+    service = new RatingSettlementService(jdbc, authorization, mock(GroupStandingsService.class));
     when(jdbc.update(startsWith("update rating_settlements set status='COMPLETED'"), any(UUID.class))).thenReturn(1);
   }
 
@@ -120,7 +121,7 @@ class RatingSettlementServiceTest {
 
     verify(jdbc, times(2)).update(startsWith("update rating_accounts"), anyInt(), anyInt(), anyInt(), anyInt(), any());
     verify(jdbc, times(2)).update(startsWith("insert into rating_ledger"), any(Object[].class));
-    verify(jdbc).update(startsWith("update matches set rating_eligible=true"), eq(match));
+    verify(jdbc).update(contains("'COMPETITION_FINALIZED'"), any(UUID.class), eq(operator), eq(competition), any(UUID.class), eq("RATED"));
     verify(jdbc).update(startsWith("update competitions"), eq("FINISHED"), eq(competition));
   }
 

@@ -70,7 +70,7 @@ class MembershipServiceTest {
     setField(application, "id", appId);
     OrganizationRole memberRole = mock(OrganizationRole.class);
     when(memberRole.getId()).thenReturn(memberRoleId);
-    when(applications.findById(appId)).thenReturn(Optional.of(application));
+    when(applications.findForReview(appId)).thenReturn(Optional.of(application));
     when(roles.findByCode(RoleCode.MEMBER)).thenReturn(Optional.of(memberRole));
 
     service.review(reviewer, appId, true, "ok");
@@ -85,7 +85,8 @@ class MembershipServiceTest {
     assertEquals(1400, field(ledgerCaptor.getValue(), "ratingAfter"));
     verify(userRoles).save(argThat(role -> role.getUserId().equals(applicant) && role.getRoleId().equals(memberRoleId)));
     verify(jdbc).update(startsWith("insert into notifications"), any(UUID.class), eq(applicant),
-        eq("MEMBERSHIP_REVIEW"), eq("入会申请已通过"), eq("入会申请已通过：ok"));
+        eq("MEMBERSHIP_REVIEW"), eq("入会申请已通过"), eq("入会申请已通过：ok"), eq(appId));
+    verify(jdbc).update(contains("insert into audit_logs"), any(UUID.class), eq(reviewer), eq(appId), eq("APPROVED"));
   }
 
   @Test
@@ -94,7 +95,7 @@ class MembershipServiceTest {
     UUID appId = UUID.randomUUID();
     MembershipApplication application = new MembershipApplication(UUID.randomUUID(), "张三", "20260001", "计院", "软件", "2026", "13000000000", null);
     application.review(reviewer, true, "ok");
-    when(applications.findById(appId)).thenReturn(Optional.of(application));
+    when(applications.findForReview(appId)).thenReturn(Optional.of(application));
 
     var ex = assertThrows(BusinessException.class, () -> service.review(reviewer, appId, true, "again"));
 
@@ -112,7 +113,19 @@ class MembershipServiceTest {
 
     assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class, () -> service.pending(reviewer)).code());
     assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
+        () -> service.detail(reviewer, UUID.randomUUID())).code());
+    assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
         () -> service.review(reviewer, UUID.randomUUID(), true, "ok")).code());
+  }
+
+  @Test
+  void myApplicationUsesTheMostRecentApplicationFromTheRepository() {
+    UUID user = UUID.randomUUID();
+    var recent = new MembershipApplication(user, "张三", "20260001", "计院", "软件", "2026", "13000000000", null);
+    when(applications.findFirstByUserIdOrderByCreatedAtDescIdDesc(user)).thenReturn(Optional.of(recent));
+
+    assertEquals(recent.getId(), service.mine(user).id());
+    verify(applications, never()).findAll();
   }
 
   private static MembershipService.ApplyRequest request() {

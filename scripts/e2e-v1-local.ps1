@@ -3,10 +3,20 @@ param(
   [string]$EnvFile = "backend/.env.local",
   [int]$Seed = 202601,
   [switch]$UiDemo,
-  [switch]$Sprint2Gate
+  [switch]$Sprint2Gate,
+  [switch]$HardeningGate,
+  [string]$BrowserFixturePath
 )
 
 $ErrorActionPreference = "Stop"
+if ($BrowserFixturePath) {
+  $fixtureDirectory = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($BrowserFixturePath))
+  if ($fixtureDirectory -ne [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar) -or
+      [IO.Path]::GetFileName($BrowserFixturePath) -notmatch '^qa_hardening_[0-9a-f]{32}\.json$' -or
+      $BaseUrl -notmatch '^http://127\.0\.0\.1:([0-9]{1,5})/api/v1$' -or
+      $env:PGOPTIONS -ne "-c search_path=$([IO.Path]::GetFileNameWithoutExtension($BrowserFixturePath))" -or
+      (Test-Path -LiteralPath $BrowserFixturePath)) { throw 'Browser fixtures require a fresh isolated loopback QA run.' }
+}
 $demo = if ($UiDemo) { Get-Content -LiteralPath (Join-Path $PSScriptRoot "ui-demo-v22-data.json") -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
 
 function Read-LocalEnv([string]$Path) {
@@ -66,6 +76,14 @@ function Assert-True([bool]$Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
 }
 
+function Assert-ApiError([string]$Expected, [scriptblock]$Call) {
+  try { & $Call | Out-Null } catch {
+    if ($_.Exception.Message -match ([regex]::Escape("failed: $Expected "))) { return }
+    throw
+  }
+  throw "Expected API error $Expected."
+}
+
 function Find-Psql {
   $cmd = Get-Command psql -ErrorAction SilentlyContinue
   if ($cmd) { return $cmd.Source }
@@ -93,15 +111,16 @@ function Invoke-ProjectSql([string]$Sql) {
   $dbUser = $env["SPRING_DATASOURCE_USERNAME"]
   $dbPassword = $env["SPRING_DATASOURCE_PASSWORD"]
   if (-not $dbUser -or -not $dbPassword) { throw "Datasource username/password missing in local env" }
+  $previousPgPassword = $env:PGPASSWORD
   $env:PGPASSWORD = $dbPassword
   $sqlFile = Join-Path ([System.IO.Path]::GetTempPath()) "opensource-pingpong-$([guid]::NewGuid().ToString('N')).sql"
   try {
     [System.IO.File]::WriteAllText($sqlFile, $Sql, [System.Text.UTF8Encoding]::new($false))
-    & $psql -h $dbHost -p $dbPort -U $dbUser -d $dbName -v "ON_ERROR_STOP=1" -q -f $sqlFile | Out-Null
+    & $psql -w -h $dbHost -p $dbPort -U $dbUser -d $dbName -v "ON_ERROR_STOP=1" -q -f $sqlFile | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "psql failed with exit code $LASTEXITCODE" }
   } finally {
     Remove-Item -LiteralPath $sqlFile -ErrorAction SilentlyContinue
-    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable('PGPASSWORD', $previousPgPassword, 'Process')
   }
 }
 
@@ -149,7 +168,7 @@ function Create-Competition([object]$Manager, [string]$Title, [string]$Format, [
   } $Manager.accessToken
 }
 
-function Run-All-Matches([object]$Manager, [string]$CompetitionId) {
+function Run-All-Matches([object]$Manager, [string]$CompetitionId, [switch]$AvoidRoundRobinTies) {
   for ($round = 0; $round -lt 20; $round++) {
     $schedule = @(Invoke-Api "GET" "/competitions/$CompetitionId/schedule")
     $ready = @($schedule | Where-Object { $_.status -eq "READY" -and $_.player_a_user_id -and $_.player_b_user_id })
@@ -157,16 +176,20 @@ function Run-All-Matches([object]$Manager, [string]$CompetitionId) {
     foreach ($match in $ready) {
       Invoke-Api "POST" "/admin/matches/$($match.id)/start" $null $Manager.accessToken | Out-Null
       $fresh = Invoke-Api "GET" "/matches/$($match.id)"
+      $games = @(@{ a = 11; b = 8 }, @{ a = 11; b = 9 })
+      if ($AvoidRoundRobinTies -and [string]::CompareOrdinal($match.player_a_user_id, $match.player_b_user_id) -gt 0) {
+        $games = @(@{ a = 8; b = 11 }, @{ a = 9; b = 11 })
+      }
       Invoke-Api "PUT" "/admin/matches/$($match.id)/score" @{
         version = [int64]$fresh.version
-        games = @(@{ a = 11; b = 8 }, @{ a = 11; b = 9 })
+        games = $games
       } $Manager.accessToken | Out-Null
     }
   }
 }
 
 $runId = Get-Date -Format "yyyyMMddHHmmss"
-$password = "E2eLocal!$runId"
+$password = if ($BrowserFixturePath) { "Qa!$([guid]::NewGuid().ToString('N'))" } else { "E2eLocal!$runId" }
 $prefix = $(if ($UiDemo) { "ui_demo_$runId" } else { "e2e_v1_$runId" })
 
 Invoke-Api "GET" "/competitions" | Out-Null
@@ -177,6 +200,11 @@ for ($i = 1; $i -le 8; $i++) {
   $users += Register-User "$prefix`_p$i" $password $nickname
 }
 $manager = $users[0]
+
+if ($Sprint2Gate) {
+  $ordinaryAccess = Invoke-Api "GET" "/membership/me/access" $null $users[1].accessToken
+  Assert-True ($null -eq $ordinaryAccess.membership -and @($ordinaryAccess.roles).Count -eq 0) "New ordinary account must not have an enrolled identity"
+}
 
 Invoke-ProjectSql @"
 insert into user_organization_roles(id,user_id,role_id,granted_by,granted_at)
@@ -194,6 +222,15 @@ foreach ($application in $applications) {
   Approve-Membership $manager $application.id
 }
 
+if ($Sprint2Gate) {
+  $managerAccess = Invoke-Api "GET" "/membership/me/access" $null $manager.accessToken
+  $memberAccess = Invoke-Api "GET" "/membership/me/access" $null $users[1].accessToken
+  Assert-True ($managerAccess.membership.status -eq "ACTIVE" -and $managerAccess.roles -contains "PRESIDENT" -and $managerAccess.permissions -contains "ROLE_MANAGE") "President should have both active membership and role administration"
+  Assert-True ($memberAccess.membership.status -eq "ACTIVE" -and $memberAccess.roles -contains "MEMBER" -and $memberAccess.permissions -notcontains "ROLE_MANAGE") "Ordinary member must not be able to manage roles"
+  $roster = Invoke-Api "GET" "/admin/members" $null $manager.accessToken
+  Assert-True ($roster.canManageRoles -and @($roster.items | Where-Object { $_.userId -eq $manager.id -and $_.roles -contains "PRESIDENT" }).Count -eq 1) "President cannot load own row in the management roster"
+}
+
 foreach ($user in $users) {
   $rating = Invoke-Api "GET" "/ratings/me" $null $user.accessToken
   Assert-True ($rating.current_rating -eq 1400) "Initial rating was not 1400 for $($user.account)"
@@ -203,10 +240,35 @@ $qr = Invoke-Api "POST" "/membership/me/qr" $null $manager.accessToken
 $verification = Invoke-Api "GET" "/public/member-verifications/$($qr.token)"
 Assert-True ($verification.status -eq "ACTIVE") "QR verification did not return ACTIVE"
 
+if ($HardeningGate) {
+  $post = Invoke-Api "POST" "/play-posts" @{
+    title="$prefix Play"; content="QA"; visibility="PUBLIC"; maxParticipants=1
+    location="QA table"; eventTime=[DateTimeOffset]::UtcNow.AddHours(2).ToString("o"); contact="QA-only contact"
+  } $manager.accessToken
+  $detail = "/play-posts/$($post.id)"
+  $join = "$detail/participants"
+  $list = @(Invoke-Api "GET" "/play-posts" | Where-Object { $_.id -eq $post.id })
+  Assert-True ($list.Count -eq 1 -and !$list[0].contact) "Public list must not disclose play contact"
+  Invoke-Api "POST" $join $null $users[1].accessToken | Out-Null
+  Assert-ApiError "PLAY_ALREADY_JOINED" { Invoke-Api "POST" $join $null $users[1].accessToken }
+  Assert-ApiError "PLAY_POST_FULL" { Invoke-Api "POST" $join $null $users[2].accessToken }
+  Invoke-Api "DELETE" "$join/me" $null $users[1].accessToken | Out-Null
+  Invoke-Api "POST" $join $null $users[2].accessToken | Out-Null
+  $participant = Invoke-Api "GET" $detail $null $users[2].accessToken
+  Assert-True ($participant.joined -and $participant.contact -eq "QA-only contact") "Current participant cannot read play contact"
+  $former = Invoke-Api "GET" $detail $null $users[1].accessToken
+  Assert-True (!$former.joined -and !$former.contact) "Former participant can still read play contact"
+  Write-Output "Play: create, list, join, duplicate, capacity, leave, contact privacy PASS"
+}
+
 $se = Create-Competition $manager $(if ($UiDemo) { $demo.finishedCompetitions[0] } else { "$prefix Rated Single Elimination" }) "SINGLE_ELIMINATION" "RATED" 8
 Invoke-Api "POST" "/admin/competitions/$($se.id)/publish" $null $manager.accessToken | Out-Null
 foreach ($user in $users) {
   Invoke-Api "POST" "/competitions/$($se.id)/entries" $null $user.accessToken | Out-Null
+}
+if ($Sprint2Gate) {
+  $myCompetitions = Invoke-Api "GET" "/users/me/activity/competitions" $null $users[1].accessToken
+  Assert-True (@($myCompetitions.items | Where-Object { $_.id -eq $se.id -and $_.relation -eq "APPROVED" }).Count -eq 1) "Registered event should appear in personal activity"
 }
 Invoke-Api "POST" "/admin/competitions/$($se.id)/close-registration" $null $manager.accessToken | Out-Null
 $sePreview = Invoke-Api "GET" "/admin/competitions/$($se.id)/arrangement-preview?seed=$Seed" $null $manager.accessToken
@@ -216,6 +278,10 @@ Invoke-Api "POST" "/admin/competitions/$($se.id)/arrange" @{ seed = $Seed } $man
 Invoke-Api "POST" "/admin/competitions/$($se.id)/start" $null $manager.accessToken | Out-Null
 Run-All-Matches $manager $se.id
 Invoke-Api "POST" "/admin/competitions/$($se.id)/enter-result-confirming" $null $manager.accessToken | Out-Null
+if ($HardeningGate) {
+  $resultPreview = Invoke-Api "GET" "/admin/competitions/$($se.id)/result-preview" $null $manager.accessToken
+  Assert-True ($resultPreview.completed -eq 7 -and $resultPreview.status -eq "RESULT_CONFIRMING") "Final settlement preview did not include seven completed matches"
+}
 Invoke-Api "POST" "/admin/competitions/$($se.id)/finalize" $null $manager.accessToken | Out-Null
 for ($i = 0; $i -lt 9; $i++) {
   Invoke-Api "POST" "/admin/competitions/$($se.id)/finalize" $null $manager.accessToken | Out-Null
@@ -225,6 +291,17 @@ $finished = Invoke-Api "GET" "/competitions/$($se.id)"
 Assert-True ($finished.status -eq "FINISHED") "Single elimination competition did not finish"
 $ledger = Invoke-Api "GET" "/ratings/me/history" $null $manager.accessToken
 Assert-True (@($ledger | Where-Object { $_.source_type -eq "MATCH" }).Count -gt 0) "Rating ledger did not contain MATCH rows"
+if ($HardeningGate) {
+  foreach ($user in $users) {
+    $history = @(Invoke-Api "GET" "/ratings/me/history" $null $user.accessToken)
+    $matchRows = @($history | Where-Object { $_.source_type -eq "MATCH" })
+    Assert-True ($matchRows.Count -gt 0) "Every entrant should have at least one ledger row"
+    $replayed = 1400 + ($matchRows | Measure-Object -Property rating_delta -Sum).Sum
+    $account = Invoke-Api "GET" "/ratings/me" $null $user.accessToken
+    Assert-True ($replayed -eq $account.current_rating) "Rating ledger replay disagrees with the current rating"
+  }
+  Write-Output "Rating: preview, 10 finalizations, ledger recreation PASS"
+}
 
 $rr = Create-Competition $manager $(if ($UiDemo) { $demo.finishedCompetitions[1] } else { "$prefix Daily Round Robin" }) "ROUND_ROBIN" "DAILY" 4
 Invoke-Api "POST" "/admin/competitions/$($rr.id)/publish" $null $manager.accessToken | Out-Null
@@ -238,9 +315,49 @@ Invoke-Api "POST" "/admin/competitions/$($rr.id)/arrange" @{ seed = $Seed } $man
 $rrSchedule = @(Invoke-Api "GET" "/competitions/$($rr.id)/schedule")
 Assert-True ($rrSchedule.Count -eq 6) "Round robin did not create 6 matches for 4 players"
 Invoke-Api "POST" "/admin/competitions/$($rr.id)/start" $null $manager.accessToken | Out-Null
-Run-All-Matches $manager $rr.id
+Run-All-Matches $manager $rr.id -AvoidRoundRobinTies
 Invoke-Api "POST" "/admin/competitions/$($rr.id)/enter-result-confirming" $null $manager.accessToken | Out-Null
 Invoke-Api "POST" "/admin/competitions/$($rr.id)/finalize" $null $manager.accessToken | Out-Null
+$rrFinished = Invoke-Api "GET" "/competitions/$($rr.id)"
+Assert-True ($rrFinished.status -eq "FINISHED") "Round-robin competition did not finish"
+$standings = @(Invoke-Api "GET" "/competitions/$($rr.id)/group-standings")
+Assert-True ($standings.Count -eq 1 -and $standings[0].completed) "Round-robin standings were not completed"
+Assert-True ((@($standings[0].rows | ForEach-Object wins) -join ',') -eq '3,2,1,0') "Round-robin did not rank by actual results"
+
+if ($HardeningGate) {
+  $fixture = Create-Competition $manager "$prefix Multi-group" "ROUND_ROBIN" "DAILY" 8
+  Invoke-Api "POST" "/admin/competitions/$($fixture.id)/publish" $null $manager.accessToken | Out-Null
+  foreach ($user in @($users | Select-Object -First 8)) {
+    Invoke-Api "POST" "/competitions/$($fixture.id)/entries" $null $user.accessToken | Out-Null
+  }
+  Invoke-ProjectSql @"
+update competitions set registration_start=now()-interval '1 hour',registration_end=now()-interval '1 minute' where id='$($fixture.id)'
+"@
+  for ($attempt = 0; $attempt -lt 12; $attempt++) {
+    $live = Invoke-Api "GET" "/competitions/$($fixture.id)"
+    if ($live.status -eq "ARRANGING") { break }
+    Start-Sleep -Milliseconds 500
+  }
+  Assert-True ($live.status -eq "ARRANGING") "Expired registration did not automatically close"
+  $options = "seed=$Seed&groupCount=2&method=RATING_BALANCED"
+  $draftPlan = Invoke-Api "GET" "/admin/competitions/$($fixture.id)/arrangement-preview?$options" $null $manager.accessToken
+  Assert-True (@($draftPlan.matches).Count -eq 12) "Two groups of four should produce 12 matches"
+  $confirmBody = @{ seed=$Seed; groupCount=2; method="RATING_BALANCED"; fingerprint="invalid" }
+  Assert-ApiError "ARRANGEMENT_CHANGED" { Invoke-Api "POST" "/admin/competitions/$($fixture.id)/arrange" $confirmBody $manager.accessToken }
+  $confirmBody.fingerprint = $draftPlan.fingerprint
+  Invoke-Api "POST" "/admin/competitions/$($fixture.id)/arrange" $confirmBody $manager.accessToken | Out-Null
+  $groups = @(Invoke-Api "GET" "/competitions/$($fixture.id)/groups" | Group-Object group_order)
+  Assert-True ($groups.Count -eq 2 -and $groups[0].Count -eq 4 -and $groups[1].Count -eq 4) "Confirmed multi-group plan disagrees with preview"
+  $member = $users[7]
+  $oldQr = Invoke-Api "POST" "/membership/me/qr" $null $member.accessToken
+  Invoke-Api "POST" "/admin/members/$($member.id)/remove" @{reason="Local acceptance"} $manager.accessToken | Out-Null
+  Assert-ApiError "QR_TOKEN_INVALID" { Invoke-Api "GET" "/public/member-verifications/$($oldQr.token)" }
+  Invoke-Api "POST" "/admin/members/$($member.id)/restore" @{reason="Local acceptance"} $manager.accessToken | Out-Null
+  Assert-ApiError "QR_TOKEN_EXPIRED" { Invoke-Api "GET" "/public/member-verifications/$($oldQr.token)" }
+  $freshQr = Invoke-Api "POST" "/membership/me/qr" $null $member.accessToken
+  Assert-True ((Invoke-Api "GET" "/public/member-verifications/$($freshQr.token)").status -eq "ACTIVE") "Restored member cannot obtain a fresh identity QR"
+  Write-Output "Deadline, arrangement fingerprint, multi-group, member restore, QR revocation PASS"
+}
 
 if ($Sprint2Gate) {
   for ($i = 9; $i -le 13; $i++) {
@@ -283,6 +400,13 @@ if ($UiDemo) {
 
 $leaderboard = Invoke-Api "GET" "/ratings/leaderboard"
 Assert-True (@($leaderboard).Count -ge 8) "Leaderboard did not include E2E members"
+
+if ($BrowserFixturePath) {
+  [IO.File]::WriteAllText($BrowserFixturePath, (@{
+    baseUrl = $BaseUrl; manager = $manager.account; member = $users[1].account
+    password = $password; knockout = $se.id; roundRobin = $rr.id
+  } | ConvertTo-Json -Compress))
+}
 
 [pscustomobject]@{
   runId = $runId

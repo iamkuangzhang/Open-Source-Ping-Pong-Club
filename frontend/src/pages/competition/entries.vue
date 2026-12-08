@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -11,12 +12,13 @@ import type { CompetitionEntry } from '../../stores/app'
 import { competitionStatus, formatDate, go } from '../../utils/ui'
 
 const store = useAppStore()
-type EntryFilter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
+type EntryFilter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
 const filters: Array<{ key: EntryFilter; label: string }> = [
   { key: 'ALL', label: '全部' },
   { key: 'PENDING', label: '待审核' },
   { key: 'APPROVED', label: '已通过' },
-  { key: 'REJECTED', label: '已拒绝' }
+  { key: 'REJECTED', label: '已拒绝' },
+  { key: 'CANCELLED', label: '已退出' }
 ]
 const competitionId = ref('')
 const filter = ref<EntryFilter>('ALL')
@@ -36,7 +38,7 @@ const rejected = computed(() => store.rejectedEntryCount)
 const claimed = computed(() => pending.value + approved.value)
 const countOf = (key: EntryFilter) => key === 'ALL'
   ? store.entries.length
-  : key === 'PENDING' ? pending.value : key === 'APPROVED' ? approved.value : rejected.value
+  : key === 'PENDING' ? pending.value : key === 'APPROVED' ? approved.value : key === 'REJECTED' ? rejected.value : store.entries.filter(row=>row.status==='CANCELLED').length
 const rosterConsistency = computed<'UNSET' | 'CONSISTENT' | 'FULL' | 'OVER'>(() => {
   if (!capacity.value) return 'UNSET'
   if (approved.value > capacity.value) return 'OVER'
@@ -45,7 +47,7 @@ const rosterConsistency = computed<'UNSET' | 'CONSISTENT' | 'FULL' | 'OVER'>(() 
 })
 const consistencyLabel = computed(() => ({
   UNSET: '未设置人数上限，名单不受名额约束',
-  CONSISTENT: '已通过人数与赛事人数上限一致',
+  CONSISTENT: '仍有空余名额',
   FULL: '已通过人数已达赛事人数上限',
   OVER: '已通过人数超过赛事人数上限'
 }[rosterConsistency.value]))
@@ -53,12 +55,12 @@ const registrationFull = computed(() => capacity.value > 0 && claimed.value >= c
 const quotaWarning = computed(() => {
   if (rosterConsistency.value === 'OVER') return `已通过人数超过赛事人数上限（${approved.value} / ${capacity.value}），请先拒绝部分报名`
   if (rosterConsistency.value === 'FULL') return `已通过人数已达赛事人数上限（${approved.value} / ${capacity.value}），无法再通过新的报名`
-  if (registrationFull.value) return `报名名额已被待审核与已通过报名占满（${claimed.value} / ${capacity.value}），新报名将被后端拒绝，请先审核现有名单`
+  if (registrationFull.value) return `报名名额已被待审核与已通过报名占满（${claimed.value} / ${capacity.value}），有空位后才可以接受新报名`
   return ''
 })
 const closeBlockedHint = computed(() => approved.value >= 2
   ? ''
-  : `已通过人数不足 2 人，关闭报名会被后端拒绝（COMPETITION_INSUFFICIENT_PARTICIPANTS）`)
+  : '至少需要 2 人通过，才能关闭报名')
 
 onLoad(async (query) => {
   store.initApi()
@@ -146,13 +148,9 @@ async function retry() {
       <view v-if="quotaWarning" class="notice notice-error">{{ quotaWarning }}</view>
       <view v-if="closeBlockedHint" class="notice notice-hint">{{ closeBlockedHint }}</view>
 
-      <view class="segment entry-filters" role="tablist">
-        <button
-          v-for="item in filters"
-          :key="item.key"
-          :class="['segment-item', { active: filter === item.key }]"
-          @click="filter = item.key"
-        >{{ item.label }} {{ countOf(item.key) }}</button>
+      <view class="segment entry-filters" role="group" aria-label="报名审核状态">
+        <AppSegmentOption v-for="item in filters" :key="item.key" :label="`${item.label} ${countOf(item.key)}`"
+          :active="filter === item.key" @select="filter = item.key" />
       </view>
 
       <ErrorState
@@ -175,7 +173,7 @@ async function retry() {
           <view class="entry-side">
             <StatusBadge
               :status="entry.status"
-              :label="entry.status === 'APPROVED' ? '已通过' : entry.status === 'REJECTED' ? '已拒绝' : '待审核'"
+              :label="entry.status === 'APPROVED' ? '已通过' : entry.status === 'REJECTED' ? '已拒绝' : entry.status === 'CANCELLED' ? '已退出' : '待审核'"
             />
             <view v-if="entry.status === 'PENDING' && registrationOpen" class="review-actions">
               <button

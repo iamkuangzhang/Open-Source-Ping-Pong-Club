@@ -7,7 +7,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import { useForumStore } from '../../stores/forum'
 import { useAppStore } from '../../stores/app'
-import { back, formatDate, go } from '../../utils/ui'
+import { back, formatDate, go, signInFor } from '../../utils/ui'
 
 const forum = useForumStore()
 const store = useAppStore()
@@ -20,15 +20,17 @@ const visited = ref(false)
 const detail = computed(() => forum.detail)
 const isAuthor = computed(() => Boolean(store.me?.id && detail.value?.author_user_id === store.me?.id))
 const canModerateComment = (authorId: string) => store.me?.id === authorId || store.canManage
-const authorOf = (value?: string) => value ? `球友 ${value.slice(0, 5)}` : '匿名球友'
+const report = computed(() => store.forumReport?.post_id === id.value ? store.forumReport : null)
+const action = computed(() => !detail.value ? undefined : isAuthor.value ? '编辑' : report.value ? '举报进度' : '举报')
 async function load() {
   forum.clearFeedback()
-  await forum.loadPost(id.value).catch(() => undefined)
+  await Promise.allSettled([forum.loadPost(id.value), store.loadMyForumReport(id.value)])
   if (forum.detailStatus === 'success') await forum.loadComments(id.value, 1, false).catch(() => undefined)
 }
 
 onLoad((query) => {
   id.value = String(query?.id || '')
+  if (store.signedIn && !store.me) void store.loadPrivate()
   load()
 })
 
@@ -39,7 +41,7 @@ onShow(() => {
 
 async function submitComment() {
   if (!store.signedIn) {
-    go('/pages/auth/login')
+    signInFor()
     return
   }
   if (!draft.value.trim()) {
@@ -81,9 +83,10 @@ function removeComment(commentId: string) {
 
 function startReport() {
   if (!store.signedIn) {
-    go('/pages/auth/login')
+    signInFor()
     return
   }
+  if (report.value) { go('/pages/forum/my-reports'); return }
   reporting.value = !reporting.value
   forum.clearFeedback()
 }
@@ -95,6 +98,7 @@ async function submitReport() {
   }
   try {
     await forum.reportPost(id.value, reason.value)
+    await store.loadMyForumReport(id.value)
     reason.value = ''
     reporting.value = false
   } catch { /* 错误提示由 store 呈现 */ }
@@ -103,9 +107,10 @@ async function submitReport() {
 
 <template>
   <view class="app-shell no-tabs forum-detail">
-    <AppHeader title="帖子详情" backable :action="isAuthor ? '编辑' : '举报'" @action="isAuthor ? go('/pages/forum/create', { id }) : startReport()" />
+    <AppHeader title="帖子详情" backable :action="action" @action="isAuthor ? go('/pages/forum/create', { id }) : startReport()" />
 
     <LoadingState v-if="forum.detailStatus === 'loading'" variant="list" text="正在加载帖子" :rows="2" />
+    <EmptyState v-else-if="!detail && report?.status === 'HIDDEN'" title="帖子已隐藏" description="可在我的举报中查看处理结果" action="我的举报" @action="go('/pages/forum/my-reports')" />
     <ErrorState v-else-if="forum.detailStatus === 'error'" title="暂时无法加载帖子" description="帖子可能已被删除或隐藏" @retry="load" />
 
     <template v-else-if="detail">
@@ -114,18 +119,17 @@ async function submitReport() {
         <text class="post-date">{{ formatDate(detail.created_at) }}</text>
       </view>
       <text class="post-title">{{ detail.title }}</text>
-      <view class="post-meta"><text>{{ authorOf(detail.author_user_id) }}</text><text v-if="detail.updated_at && detail.updated_at !== detail.created_at">已编辑</text></view>
+      <view class="post-meta"><text>{{ detail.author_nickname || '球友' }}</text><text v-if="detail.updated_at && detail.updated_at !== detail.created_at">已编辑</text></view>
       <text class="post-body">{{ detail.content }}</text>
 
       <view v-if="isAuthor" class="author-bar">
-        <button class="btn btn-secondary btn-small" @click="go('/pages/forum/create', { id })">编辑帖子</button>
         <button class="btn btn-text btn-small danger-text" :disabled="forum.submitting" @click="removePost">删除帖子</button>
       </view>
 
       <view v-if="reporting" class="report-panel">
         <text class="panel-title">举报这个帖子</text>
         <text class="panel-hint">同一帖子只能举报一次，处理进度会写入本人举报记录。</text>
-        <textarea v-model="reason" class="textarea report-input" maxlength="500" placeholder="请说明违规类型与具体情况" />
+        <textarea v-model="reason" class="textarea report-input" maxlength="500" placeholder-class="form-placeholder" placeholder="请说明违规类型与具体情况" />
         <view class="panel-actions">
           <button class="btn btn-secondary btn-small" @click="reporting = false">取消</button>
           <button class="btn btn-primary btn-small" :disabled="forum.submitting" @click="submitReport">提交举报</button>
@@ -142,7 +146,7 @@ async function submitReport() {
         <EmptyState v-else-if="forum.commentsStatus === 'empty'" title="还没有评论" description="说点什么，让讨论继续" />
         <view v-else class="comment-list">
           <view v-for="item in forum.comments" :key="item.id" class="comment-row">
-            <view class="comment-meta"><text class="comment-author">{{ authorOf(item.author_user_id) }}</text><text class="comment-date">{{ formatDate(item.created_at) }}</text></view>
+            <view class="comment-meta"><text class="comment-author">{{ item.author_nickname || '球友' }}</text><text class="comment-date">{{ formatDate(item.created_at) }}</text></view>
             <text class="comment-body">{{ item.content }}</text>
             <button v-if="canModerateComment(item.author_user_id)" class="comment-delete" @click="removeComment(item.id)">删除</button>
           </view>
@@ -151,8 +155,8 @@ async function submitReport() {
       </view>
 
       <view class="comment-composer">
-        <input v-if="store.signedIn" v-model="draft" class="input composer-input" maxlength="2000" placeholder="写下你的看法" confirm-type="send" @confirm="submitComment" />
-        <button v-else class="btn btn-secondary btn-block" @click="go('/pages/auth/login')">登录后参与讨论</button>
+        <input v-if="store.signedIn" v-model="draft" class="input composer-input" maxlength="2000" placeholder-class="form-placeholder" placeholder="写下你的看法" confirm-type="send" @confirm="submitComment" />
+        <button v-else class="btn btn-secondary btn-block" @click="signInFor()">登录后参与讨论</button>
         <button v-if="store.signedIn" class="btn btn-primary btn-small" :disabled="forum.submitting || !draft.trim()" @click="submitComment">发送</button>
       </view>
     </template>

@@ -51,14 +51,12 @@ class AuthorizationServiceTest {
     }
 
     @Test
-    void onlyPresidentOrAdvisorCanManageRoles() {
-        for (RoleCode role : new RoleCode[]{
-            RoleCode.MEMBER, RoleCode.VICE_MINISTER, RoleCode.MINISTER, RoleCode.VICE_PRESIDENT}) {
-            when(roles.activeCodes(user)).thenReturn(Set.of(role));
-            assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
-                () -> authorization.require(user, Permission.ROLE_MANAGE)).code());
-        }
-        for (RoleCode role : new RoleCode[]{RoleCode.PRESIDENT, RoleCode.ADVISOR}) {
+    void roleManagementIsAvailableToOfficersButNotOrdinaryMembers() {
+        when(roles.activeCodes(user)).thenReturn(Set.of(RoleCode.MEMBER));
+        assertEquals("PERMISSION_DENIED", assertThrows(BusinessException.class,
+            () -> authorization.require(user, Permission.ROLE_MANAGE)).code());
+        for (RoleCode role : RoleCode.values()) {
+            if (role == RoleCode.MEMBER) continue;
             when(roles.activeCodes(user)).thenReturn(Set.of(role));
             assertDoesNotThrow(() -> authorization.require(user, Permission.ROLE_MANAGE));
         }

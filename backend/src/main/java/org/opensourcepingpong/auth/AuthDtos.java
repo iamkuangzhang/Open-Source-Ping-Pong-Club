@@ -13,6 +13,9 @@ public final class AuthDtos {
     public record RefreshRequest(@NotBlank String refreshToken) {
         @Override public String toString() { return "RefreshRequest[refreshToken=[REDACTED]]"; }
     }
+    public record ChangePasswordRequest(@NotBlank String currentPassword, @NotBlank @Size(min=8,max=72) String newPassword) {
+        @Override public String toString() { return "ChangePasswordRequest[REDACTED]"; }
+    }
     public record TokenResponse(String accessToken, String refreshToken, long expiresIn) {
         @Override public String toString() { return "TokenResponse[accessToken=[REDACTED], refreshToken=[REDACTED], expiresIn="+expiresIn+"]"; }
     }

@@ -3,29 +3,37 @@ import { computed } from 'vue'
 import type { Competition } from '../stores/app'
 import AppIcon from './AppIcon.vue'
 import StatusBadge from './StatusBadge.vue'
-import { competitionType, formatDate } from '../utils/ui'
+import { activateOnKey, competitionType, formatDate, registrationStage } from '../utils/ui'
 
-const props = defineProps<{ item: Competition; count?: number; joined?: boolean; management?: boolean }>()
-defineEmits<{ open: []; join: []; leave: [] }>()
+const props = defineProps<{ item: Competition; now: number; count?: number; joined?: boolean; management?: boolean }>()
+const emit = defineEmits<{ open: []; join: []; leave: [] }>()
+const open = () => emit('open')
 
 const active = computed(() => ['ARRANGING', 'READY', 'RUNNING', 'RESULT_CONFIRMING'].includes(props.item.status))
 const detailLabel = computed(() => props.item.status === 'FINISHED' ? '查看结果' : active.value ? '查看赛况' : '查看详情')
+const registration = computed(() => registrationStage(props.item, props.now))
+const registrationLabel = computed(() => {
+  if (props.item.status !== 'REGISTRATION' || registration.value === 'open') return undefined
+  return registration.value === 'upcoming' ? '即将报名' : '报名已截止'
+})
+const claimed = computed(() => props.count ?? props.item.participant_count)
+const actionLabel = computed(() => props.management ? '管理赛事' : registration.value === 'open' ? '报名详情' : detailLabel.value)
 </script>
 
 <template>
-  <view :class="['competition-card', `status-${item.status.toLowerCase()}`]" @click="$emit('open')">
+  <view :class="['competition-card', `status-${item.status.toLowerCase()}`]" @click="open">
     <view class="card-top">
       <text class="type-label" :class="{ rated: (item.competition_type || item.type) === 'RATED' }">{{ competitionType(item.competition_type || item.type) }}</text>
-      <StatusBadge :status="item.status" />
+      <StatusBadge :status="item.status === 'REGISTRATION' && registration !== 'open' ? 'READY' : item.status" :label="registrationLabel" />
     </view>
     <text class="competition-title">{{ item.title }}</text>
     <view class="meta-line"><AppIcon name="calendar" size="sm" muted /><text>{{ formatDate(item.start_time) }}</text></view>
     <view class="meta-line"><AppIcon name="location" size="sm" muted /><text>{{ item.location || '地点待定' }} · {{ item.best_of ? `${item.best_of}局制` : (item.format === 'ROUND_ROBIN' ? '小组循环' : '单淘汰') }}</text></view>
     <view class="card-bottom">
-      <view class="participant-count"><AppIcon name="people" size="sm" muted /><text>{{ count === undefined ? `最多 ${item.max_participants || '—'} 人` : `${count} / ${item.max_participants || '—'} 人` }}</text></view>
-      <view v-if="management" class="detail-link"><text>管理赛事</text><AppIcon name="chevron-right" size="sm" /></view>
-      <button v-else-if="item.status === 'REGISTRATION'" :class="['btn btn-small', joined ? 'btn-secondary' : 'btn-primary']" @click.stop="$emit(joined ? 'leave' : 'join')">{{ joined ? '退出报名' : '报名' }}</button>
-      <view v-else class="detail-link"><text>{{ detailLabel }}</text><AppIcon name="chevron-right" size="sm" /></view>
+      <view class="participant-count"><AppIcon name="people" size="sm" muted /><text>{{ claimed === undefined ? `最多 ${item.max_participants || '—'} 人` : `已报名 ${claimed} / ${item.max_participants || '—'} 人` }}</text></view>
+      <button :class="['btn', registration === 'open' && !management ? 'btn-secondary' : 'btn-text', 'registration-action']"
+        role="button" tabindex="0" @click.stop="open" @keydown="activateOnKey($event, open)"
+      >{{ actionLabel }}<AppIcon v-if="management || registration !== 'open'" name="chevron-right" size="sm" /></button>
     </view>
   </view>
 </template>
@@ -42,6 +50,7 @@ const detailLabel = computed(() => props.item.status === 'FINISHED' ? '查看结
 .meta-line { display: flex; min-width: 0; align-items: center; gap: .4rem; margin-top: .28rem; color: #66706b; font-size: .8125rem; line-height: 1.5; }
 .meta-line text { min-width: 0; overflow-wrap: anywhere; }
 .card-bottom { margin-top: .78rem; padding-top: .72rem; border-top: 1px solid #edf0ee; }
-.participant-count, .detail-link { display: flex; align-items: center; gap: .3rem; color: #56615c; font-size: .8125rem; font-weight: 600; }
-.detail-link { color: #173f35; font-weight: 700; }
+.participant-count { display: flex; min-width: 0; align-items: center; gap: .3rem; color: #56615c; font-size: .8125rem; font-weight: 600; }
+.registration-action { min-height: 2.75rem; flex: 0 0 auto; gap: .15rem; padding: 0 .65rem; font-size: .875rem; }
+.registration-action.btn-text { padding-right: 0; }
 </style>

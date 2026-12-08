@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -14,10 +15,15 @@ const store = useAppStore()
 const competitionId = ref('')
 const confirming = ref(false)
 const failed = ref(false)
+const groupCount = ref(1)
+const method = ref('RANDOM')
 
 const detail = computed(() => store.selectedCompetition)
 const preview = computed(() => store.arrangePreview)
 const arranging = computed(() => detail.value?.status === 'ARRANGING')
+const isRobin = computed(() => detail.value?.format === 'ROUND_ROBIN')
+const previewCurrent = computed(() => store.arrangeOptions.groupCount === (isRobin.value ? Number(groupCount.value) : 1)
+  && store.arrangeOptions.method === method.value)
 const formatLabel = computed(() => (preview.value?.format === 'ROUND_ROBIN' ? '小组循环赛' : '单淘汰赛'))
 const nameOf = (userId?: string | null) => {
   if (!userId) return '待定'
@@ -56,14 +62,16 @@ async function load() {
     failed.value = true
     return
   }
-  if (arranging.value) await store.loadArrangePreview(competitionId.value).catch(() => undefined)
+  if (arranging.value) await regenerate()
 }
 
 async function regenerate() {
-  await store.loadArrangePreview(competitionId.value, Date.now()).catch(() => undefined)
+  if (store.arrangePreviewStatus === 'loading') return
+  await store.loadArrangePreview(competitionId.value, Date.now(), { groupCount: isRobin.value ? Number(groupCount.value) : 1, method: method.value }).catch(() => undefined)
 }
 
 async function confirm() {
+  if (!previewCurrent.value || !preview.value || confirming.value) return
   const expected = preview.value?.matches.length || 0
   const confirmed = await new Promise<boolean>((resolve) => uni.showModal({
     title: '确认生成正式赛程？',
@@ -127,6 +135,16 @@ function openSchedule() {
       />
 
       <template v-else-if="arranging">
+        <view class="section-panel">
+          <text class="section-title">编排方式</text>
+          <view class="segment" role="group" aria-label="编排方式">
+            <AppSegmentOption label="随机抽签" :active="method === 'RANDOM'" @select="method = 'RANDOM'" />
+            <AppSegmentOption :label="isRobin ? '积分均衡' : '积分种子'" :active="method !== 'RANDOM'" @select="method = isRobin ? 'RATING_BALANCED' : 'RATING_SEEDED'" />
+          </view>
+          <view v-if="isRobin" class="field"><text class="field-label">循环组数</text><input v-model.number="groupCount" class="input" type="number" placeholder-class="form-placeholder" placeholder="例如：2" /><text class="row-meta">每组 2–16 人；各组独立产生排名。</text></view>
+          <button class="btn btn-secondary" :disabled="store.arrangePreviewStatus==='loading'" @click="regenerate">生成预览</button>
+          <text v-if="preview && !previewCurrent" class="row-meta">编排选项已变化，请重新生成预览。</text>
+        </view>
         <LoadingState v-if="store.arrangePreviewStatus === 'loading'" variant="list" :rows="2" text="正在生成编排预览" />
         <ErrorState
           v-else-if="store.arrangePreviewStatus === 'error'"
@@ -149,7 +167,7 @@ function openSchedule() {
             <view class="section-head"><text class="section-title">首轮对阵</text><text class="caption">共 {{ firstRound.length }} 场</text></view>
             <view class="pair-list">
               <view v-for="match in firstRound" :key="`${match.round}-${match.match}`" class="pair-row">
-                <text class="pair-index">第 {{ match.match }} 场</text>
+                <text class="pair-index">{{ match.group ? `${match.group} · ` : '' }}第 {{ match.match }} 场</text>
                 <text class="pair-text">
                   {{ nameOf(match.playerA) }} <text class="vs">vs</text> {{ nameOf(match.playerB) }}
                 </text>
@@ -170,7 +188,7 @@ function openSchedule() {
 
           <view class="actions">
             <button class="btn btn-secondary btn-block" :disabled="confirming" @click="regenerate">重新生成预览</button>
-            <button class="btn btn-primary btn-block" :disabled="confirming || !preview.matches.length" @click="confirm">
+            <button class="btn btn-primary btn-block" :disabled="confirming || !previewCurrent || !preview.matches.length" @click="confirm">
               {{ confirming ? '正在生成赛程' : '确认编排并生成赛程' }}
             </button>
           </view>

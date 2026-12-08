@@ -1,58 +1,68 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { useAppStore } from '../../stores/app'
 import AppHeader from '../../components/AppHeader.vue'
-import { switchRoot } from '../../utils/ui'
+import { afterSignIn, go, safeReturnPath } from '../../utils/ui'
 
 const store = useAppStore()
 store.initApi()
 const form = reactive({ account: '', nickname: '', password: '', confirm: '' })
+const returnTo = ref('')
+const errorText = ref('')
+onLoad(query => { returnTo.value = safeReturnPath(query?.returnTo) })
 
 async function submit() {
-  if (!form.account || !form.nickname || !form.password) {
-    uni.showToast({ title: '请完整填写信息', icon: 'none' })
+  if (store.loading) return
+  errorText.value = ''
+  if (!/^[a-zA-Z0-9_]{3,32}$/.test(form.account.trim())) {
+    errorText.value = '账号须为 3–32 位字母、数字或下划线。'
+    return
+  }
+  if (!form.nickname.trim()) {
+    errorText.value = '请输入昵称。'
     return
   }
   if (form.password.length < 8) {
-    uni.showToast({ title: '密码至少 8 位', icon: 'none' })
+    errorText.value = '密码至少需要 8 位。'
     return
   }
   if (form.password !== form.confirm) {
-    uni.showToast({ title: '两次密码不一致', icon: 'none' })
+    errorText.value = '两次输入的密码不同，请重新确认。'
     return
   }
   try {
     await store.register(form.account.trim(), form.password, form.nickname.trim())
-    switchRoot('/pages/profile/index')
+    afterSignIn(returnTo.value)
   } catch {
-    // Store renders the API error in context.
+    errorText.value = store.error || '暂时无法注册，请稍后重试。'
   }
 }
 </script>
 
 <template>
   <view class="app-shell no-tabs auth-page">
-    <AppHeader title="开源乓协" backable />
+    <AppHeader title="注册账号" backable />
     <view class="auth-copy">
       <image class="auth-brand" src="/static/brand/brand-logo-mark-256.png" mode="aspectFit" />
-      <view><text class="page-title">注册</text><text class="muted">创建账号，参与比赛与约球</text></view>
+      <view><text class="auth-name">开源乓协</text><text class="muted">使用账号登录，昵称将展示给球友</text></view>
     </view>
     <view class="auth-form">
-      <view class="field"><text class="field-label">账号</text><input v-model="form.account" class="input" placeholder="3–32 位字母、数字或下划线" /></view>
-      <view class="field"><text class="field-label">昵称</text><input v-model="form.nickname" class="input" placeholder="公开展示的昵称" /></view>
-      <view class="field"><text class="field-label">密码</text><input v-model="form.password" class="input" password placeholder="至少 8 位" /></view>
-      <view class="field"><text class="field-label">确认密码</text><input v-model="form.confirm" class="input" password placeholder="再次输入密码" /></view>
-      <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
+      <view class="field"><text class="field-label">账号</text><input v-model="form.account" class="input" placeholder-class="form-placeholder" placeholder="3–32 位字母、数字或下划线" /></view>
+      <view class="field"><text class="field-label">昵称</text><input v-model="form.nickname" class="input" placeholder-class="form-placeholder" placeholder="例如：乒乓小林" /></view>
+      <view class="field"><text class="field-label">密码</text><input v-model="form.password" class="input" password placeholder-class="form-placeholder" placeholder="至少 8 位" /></view>
+      <view class="field"><text class="field-label">确认密码</text><input v-model="form.confirm" class="input" password placeholder-class="form-placeholder" placeholder="再次输入密码" confirm-type="go" @confirm="submit" /></view>
+      <view v-if="errorText" class="notice notice-error" role="alert">{{ errorText }}</view>
       <button class="btn btn-primary btn-block" :disabled="store.loading" @click="submit">{{ store.loading ? '注册中…' : '注册' }}</button>
+      <view class="auth-link">
+        <text>已有账号？</text>
+        <button class="btn btn-text" @click="go('/pages/auth/login', { returnTo: returnTo || undefined })">去登录</button>
+      </view>
     </view>
-    <text class="legal">注册即表示你知悉：本软件为独立开发项目，并非学校或相关学生组织官方专用软件。</text>
+    <text class="legal">本软件为独立开发项目，并非学校或相关学生组织官方专用软件。</text>
   </view>
 </template>
 
-<style scoped>
-.auth-page { display: flex; min-height: 100vh; flex-direction: column; background: #fff; }
-.auth-copy { display: flex; align-items: center; gap: .875rem; margin-top: 2rem; }
-.auth-brand { width: 2.75rem; height: 2.75rem; flex: 0 0 auto; }
-.auth-form { margin-top: 1.75rem; }
-.legal { margin-top: auto; padding: 2rem 1rem 1rem; color: #7d8681; text-align: center; font-size: .75rem; line-height: 1.6; }
+<style scoped lang="scss">
+@use '../../styles/auth';
 </style>

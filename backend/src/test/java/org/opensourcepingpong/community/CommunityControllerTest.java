@@ -70,8 +70,8 @@ class CommunityControllerTest {
 
   @Test
   void playPostCreationUsesExplicitSqlTimestampTypes() {
-    Instant eventTime = Instant.parse("2026-10-18T06:00:00Z");
-    Instant expiresAt = Instant.parse("2026-10-18T10:00:00Z");
+    Instant eventTime = Instant.now().plusSeconds(7200);
+    Instant expiresAt = eventTime.plusSeconds(14400);
     var request = new CommunityController.Create(
         "Friday practice", "Singles practice", "PUBLIC", expiresAt, 2,
         eventTime, "Gym table 1", "In-app contact", null);
@@ -148,16 +148,16 @@ class CommunityControllerTest {
   @Test
   void communityPostDetailAppliesSameLifecycleFilterAsList() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(contains("p.status<>'DELETED'"), eq(post))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("p.status<>'DELETED'"), eq(post), eq("MEETUP"))).thenReturn(List.of());
 
-    var error = assertThrows(BusinessException.class, () -> controller.detail(null, post));
+    var error = assertThrows(BusinessException.class, () -> controller.playDetail(null, post));
 
     assertEquals("COMMUNITY_POST_NOT_FOUND", error.code());
-    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post));
+    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post), eq("MEETUP"));
   }
 
   private static CommunityController.Create create(Integer maxParticipants) {
-    return new CommunityController.Create("标题", "内容", "PUBLIC", null, maxParticipants, Instant.now(), "球馆", "contact", "10");
+    return new CommunityController.Create("标题", "内容", "PUBLIC", null, maxParticipants, Instant.now().plusSeconds(3600), "球馆", "contact", "10");
   }
 
   private static Map<String, Object> playPost(UUID id, int maxParticipants) {

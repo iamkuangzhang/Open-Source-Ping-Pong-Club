@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
 import MatchCard from '../../components/MatchCard.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -9,6 +10,7 @@ import ErrorState from '../../components/ErrorState.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import { useAppStore } from '../../stores/app'
 import { go } from '../../utils/ui'
+import { matchLabel, matchSide, scoringAvailable } from '../../utils/matchDisplay'
 
 const store = useAppStore()
 const id = ref('')
@@ -19,10 +21,11 @@ const status = ref<'loading' | 'success' | 'empty' | 'error'>('loading')
 async function load() {
   status.value = 'loading'
   try {
-    await store.bootstrap()
+    store.initApi()
     if (!id.value) throw new Error('缺少赛事标识')
+    if (manage.value && store.signedIn && store.accessStatus !== 'success') await store.loadAccess()
     await store.selectCompetition(id.value)
-    status.value = store.schedule.length ? 'success' : 'empty'
+    status.value = store.scheduleStatus === 'error' ? 'error' : rounds.value.length ? 'success' : 'empty'
   } catch {
     status.value = 'error'
   }
@@ -31,8 +34,8 @@ async function load() {
 onLoad((query) => {
   id.value = String(query?.id || '')
   manage.value = query?.manage === '1'
-  load()
 })
+onShow(() => { void load() })
 
 const rounds = computed(() => {
   const grouped = new Map<number, typeof store.schedule>()
@@ -52,8 +55,13 @@ function label(round: number) {
   const distance = max - round
   return distance === 0 ? '决赛' : distance === 1 ? '半决赛' : distance === 2 ? '四分之一决赛' : `第 ${round} 轮`
 }
-function playerName(userId?: string) { return userId ? `球友 ${userId.slice(0, 5)}` : 'BYE' }
-function open(matchId: string) { go(manage.value ? '/pages/match/scoring' : '/pages/match/detail', { id: matchId, competitionId: id.value }) }
+function open(matchId: string) {
+  const item = store.schedule.find(match => match.id === matchId)
+  if (!item) return
+  const editable = manage.value && store.hasPermission('MATCH_SCORE_EDIT') && scoringAvailable(item, store.selectedCompetition?.status)
+  go(editable ? '/pages/match/scoring' : '/pages/match/detail',
+    { id: matchId, competitionId: id.value })
+}
 </script>
 
 <template>
@@ -63,25 +71,29 @@ function open(matchId: string) { go(manage.value ? '/pages/match/scoring' : '/pa
     <ErrorState v-else-if="status === 'error'" title="暂时无法加载赛程" description="请稍后重试，赛事信息仍可查看" @retry="load" />
     <EmptyState v-else-if="status === 'empty'" title="赛程尚未生成" :description="manage ? '报名关闭后可生成对阵，生成后本页自动展示' : '赛事组织方完成编排后会在这里展示对阵'" />
     <template v-else>
-    <view class="segment"><button :class="['segment-item', { active: tab === 'bracket' }]" @click="tab = 'bracket'">对阵图</button><button :class="['segment-item', { active: tab === 'list' }]" @click="tab = 'list'">场次列表</button></view>
+    <view class="segment" role="group" aria-label="赛程视图">
+      <AppSegmentOption label="对阵图" :active="tab === 'bracket'" @select="tab = 'bracket'" />
+      <AppSegmentOption label="场次列表" :active="tab === 'list'" @select="tab = 'list'" />
+    </view>
     <text class="schedule-tip">共 {{ totalMatches }} 场{{ longSchedule ? '，长赛程可左右滑动并上下滚动查看' : '' }}</text>
-    <view v-if="manage && !store.canManage" class="notice notice-error">当前账号没有赛事管理权限，仅可查看对阵，无法录入比分。</view>
+    <view v-if="manage && !store.hasPermission('MATCH_SCORE_EDIT')" class="notice notice-error">当前账号仅可查看对阵，无法录入比分。</view>
     <scroll-view v-if="tab === 'bracket'" class="bracket-scroll" scroll-x enhanced show-scrollbar="false">
       <view class="bracket" :style="{ height: bracketHeight }">
         <view v-for="(roundItem, roundIndex) in rounds" :key="roundItem.round" class="round">
           <text class="round-title">{{ label(roundItem.round) }}</text>
           <view class="round-matches">
-            <view v-for="item in roundItem.matches" :key="item.id" :class="['bracket-match', { playable: item.status === 'READY' || item.status === 'PLAYING' }]" @click="open(item.id)">
-              <view class="match-head"><text>第 {{ item.match_number }} 场</text><StatusBadge :status="item.status" /></view>
-              <view class="player" :class="{ winner: item.winner_user_id === item.player_a_user_id, bye: !item.player_a_user_id }"><text>{{ playerName(item.player_a_user_id) }}</text><b>{{ item.player_a_games ?? '—' }}</b></view>
-              <view class="player" :class="{ winner: item.winner_user_id === item.player_b_user_id, bye: !item.player_b_user_id }"><text>{{ playerName(item.player_b_user_id) }}</text><b>{{ item.player_b_games ?? '—' }}</b></view>
+            <view v-for="item in roundItem.matches" :key="item.id" :class="['bracket-match', { playable: scoringAvailable(item, store.selectedCompetition?.status) }]" @click="open(item.id)">
+              <view class="match-head"><text>第 {{ item.match_number }} 场</text><StatusBadge :status="item.status" :label="matchLabel(item)" /></view>
+              <view v-for="(side, index) in [matchSide(item, 'a'), matchSide(item, 'b')]" :key="index" class="player" :class="{ winner: side.winner, vacant: side.vacant }">
+                <text>{{ side.name }}</text><text class="player-score">{{ side.score }}</text>
+              </view>
               <view v-if="roundIndex < rounds.length - 1" class="connector" />
             </view>
           </view>
         </view>
       </view>
     </scroll-view>
-    <view v-else class="section match-list"><MatchCard v-for="item in store.schedule" :key="item.id" :item="item" :label="label(item.round_number)" @open="open(item.id)" /></view>
+    <view v-else class="section match-list"><MatchCard v-for="item in rounds.flatMap(round => round.matches)" :key="item.id" :item="item" :label="label(item.round_number)" @open="open(item.id)" /></view>
     </template>
   </view>
 </template>
@@ -99,9 +111,9 @@ function open(matchId: string) { go(manage.value ? '/pages/match/scoring' : '/pa
 .match-head { display: flex; min-height: 1.5rem; align-items: center; justify-content: space-between; color: #78817c; font-size: .6875rem; }
 .player { display: flex; min-height: 2rem; align-items: center; justify-content: space-between; gap: .5rem; border-top: 1px solid #edf0ee; color: #48514d; font-size: .8125rem; }
 .player text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.player b { color: #29332f; font-size: .875rem; }
+.player .player-score { flex: 0 0 auto; color: #29332f; font-size: .875rem; font-weight: 700; }
 .player.winner { color: #173f35; font-weight: 800; }
-.player.bye { color: #929995; font-style: italic; }
+.player.vacant { color: #66706b; }
 .connector { position: absolute; top: 50%; right: -2.05rem; width: 2rem; height: 1px; background: #bac4be; }
 .match-list { display: flex; flex-direction: column; gap: .7rem; }
 </style>

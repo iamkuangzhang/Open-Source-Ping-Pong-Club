@@ -4,6 +4,7 @@ import { api, type ApiError } from '../services/api'
 export type ForumPost = {
   id: string
   author_user_id: string
+  author_nickname?: string
   category: string
   title: string
   content: string
@@ -16,6 +17,7 @@ export type ForumComment = {
   id: string
   post_id: string
   author_user_id: string
+  author_nickname?: string
   content: string
   created_at?: string
 }
@@ -66,6 +68,7 @@ export const useForumStore = defineStore('forum', {
     total: 0,
     pages: 0,
     listStatus: 'idle' as ForumStatus,
+    listRevision: 0,
     loadingMore: false,
     detail: null as ForumPost | null,
     detailStatus: 'idle' as ForumStatus,
@@ -92,6 +95,8 @@ export const useForumStore = defineStore('forum', {
     },
     async loadPosts(category?: string, reset = true) {
       const selected = category === undefined ? this.category : category
+      const revision = reset ? ++this.listRevision : this.listRevision
+      this.error = ''
       if (reset) {
         this.category = selected
         this.listStatus = 'loading'
@@ -99,6 +104,7 @@ export const useForumStore = defineStore('forum', {
         this.page = 1
         this.pages = 0
         this.total = 0
+        this.loadingMore = false
       } else {
         this.loadingMore = true
       }
@@ -106,6 +112,7 @@ export const useForumStore = defineStore('forum', {
       const query = `?page=${target}&size=${this.size}${selected ? `&category=${encodeURIComponent(selected)}` : ''}`
       try {
         const result = await api.get<ForumPage<ForumPost>>(`/forum/posts${query}`)
+        if (revision !== this.listRevision) return
         const page = result || emptyPage<ForumPost>(this.size)
         this.posts = reset ? page.items || [] : [...this.posts, ...(page.items || [])]
         this.page = page.page || target
@@ -114,11 +121,12 @@ export const useForumStore = defineStore('forum', {
         this.size = page.size || this.size
         if (reset) this.listStatus = this.posts.length ? 'success' : 'empty'
       } catch (error) {
+        if (revision !== this.listRevision) return
         if (reset) this.listStatus = 'error'
         this.error = forumMessageOf(error)
         throw error
       } finally {
-        this.loadingMore = false
+        if (revision === this.listRevision) this.loadingMore = false
       }
     },
     async loadMore() {

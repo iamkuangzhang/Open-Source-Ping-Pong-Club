@@ -33,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(SecurityConfiguration.class)
 class CompetitionPermissionWebTest {
     @MockBean JwtService jwtService;
+    @MockBean org.opensourcepingpong.user.domain.UserRepository users;
     @MockBean JdbcTemplate jdbc;
     @MockBean AuthorizationService authorization;
     @MockBean ScheduleService schedules;

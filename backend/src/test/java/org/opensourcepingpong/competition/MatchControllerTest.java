@@ -25,6 +25,8 @@ class MatchControllerTest {
   @BeforeEach
   void setUp() {
     controller = new MatchController(jdbc, authorization, schedules);
+    when(jdbc.queryForList(contains("for share of c"), any(UUID.class)))
+        .thenReturn(List.of(Map.of("status", "RUNNING")));
   }
 
   @Test

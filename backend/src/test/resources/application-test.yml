@@ -8,6 +8,8 @@ spring:
       host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
       port: ${SPRING_DATA_REDIS_PORT:6379}
 app:
+  competitions:
+    auto-close: false
   jwt:
     secret: ${APP_JWT_SECRET:local-test-secret-local-test-secret-local-test-secret-0001}
     access-ttl-minutes: ${APP_JWT_ACCESS_TTL_MINUTES:15}

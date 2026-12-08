@@ -91,9 +91,15 @@ function Register-User([int]$Index) {
   return [pscustomobject]@{ id = $me.payload.data.id; token = $registration.payload.data.accessToken }
 }
 
-function Assert-SameInstant([string]$Expected, [string]$Actual, [string]$Name) {
-  $expectedInstant = [DateTimeOffset]::Parse($Expected).ToUniversalTime()
-  $actualInstant = [DateTimeOffset]::Parse($Actual).ToUniversalTime()
+function ConvertTo-UtcInstant($Value) {
+  if ($Value -is [datetimeoffset] -or $Value -is [datetime]) { return ([datetimeoffset]$Value).ToUniversalTime() }
+  return [datetimeoffset]::Parse($Value, [Globalization.CultureInfo]::InvariantCulture).ToUniversalTime()
+}
+
+function Assert-SameInstant($Expected, $Actual, [string]$Name) {
+  # Recent PowerShell versions parse JSON timestamps as DateTime. String binding truncates fractional seconds.
+  $expectedInstant = ConvertTo-UtcInstant $Expected
+  $actualInstant = ConvertTo-UtcInstant $Actual
   $difference = [Math]::Abs(($expectedInstant - $actualInstant).TotalMilliseconds)
   Assert-True ($difference -lt 1) "$Name changed during PostgreSQL/API round-trip: $Expected -> $Actual"
 }
@@ -116,7 +122,7 @@ try {
   Invoke-ProjectSql @"
 insert into user_organization_roles(id,user_id,role_id,granted_by,granted_at)
 select gen_random_uuid(), '$($manager.id)', id, null, current_timestamp
-from organization_roles where code='PRESIDENT'
+from organization_roles where code='MINISTER'
 on conflict (user_id,role_id) do nothing;
 "@
 

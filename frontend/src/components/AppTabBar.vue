@@ -11,15 +11,34 @@ const tabs: Array<{ key: Tab; label: string; path: string }> = [
   { key: 'profile', label: '我的', path: '/pages/profile/index' }
 ]
 const icon = (key: Tab) => `/static/icons/tabs/tab-${key}-96.png`
+function onTabKey(path: string, event: KeyboardEvent) {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  if (!event.repeat) switchRoot(path)
+}
 </script>
 
 <template>
   <view class="tabbar">
     <view class="tabbar-inner">
-      <button v-for="tab in tabs" :key="tab.key" :class="['tab', { active: active === tab.key }]" :aria-label="tab.label" @click="switchRoot(tab.path)">
+      <!-- #ifdef H5 -->
+      <!-- Vue renders a native button here, avoiding uni-button's H5 slot update on a lingering page. -->
+      <component :is="'button'" v-for="tab in tabs" :key="tab.key" type="button"
+        :class="['tab', { active: active === tab.key }]" :aria-label="tab.label"
+        :aria-current="active === tab.key ? 'page' : undefined" :data-root-path="tab.path"
+        @click="switchRoot(tab.path)">
+        <span class="tab-icon-wrap"><img class="tab-icon" :src="icon(tab.key)" alt="" draggable="false" /></span>
+        <span>{{ tab.label }}</span>
+      </component>
+      <!-- #endif -->
+      <!-- #ifndef H5 -->
+      <button v-for="tab in tabs" :key="tab.key" :class="['tab', { active: active === tab.key }]" role="button" tabindex="0"
+        :aria-label="tab.label" :aria-current="active === tab.key ? 'page' : undefined" :data-root-path="tab.path"
+        @click="switchRoot(tab.path)" @keydown="onTabKey(tab.path, $event)">
         <view class="tab-icon-wrap"><image class="tab-icon" :src="icon(tab.key)" mode="aspectFit" /></view>
         <text>{{ tab.label }}</text>
       </button>
+      <!-- #endif -->
     </view>
   </view>
 </template>
@@ -30,6 +49,7 @@ const icon = (key: Tab) => `/static/icons/tabs/tab-${key}-96.png`
 .tab { position: relative; display: flex !important; box-sizing: border-box !important; width: 25% !important; min-width: 25% !important; min-height: 4.5rem; flex: 0 0 25% !important; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; margin: 0 !important; padding: 0 !important; color: #707975; background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; font-size: .75rem; font-weight: 600; line-height: 1.2; }
 .tab::after { display: none !important; border: 0 !important; }
 .tab.active { color: #173f35; font-weight: 700; }
+.tab:focus-visible { outline: 2px solid #285b48; outline-offset: -3px; }
 .tab-icon-wrap { display: flex; width: 2.25rem; height: 1.75rem; align-items: center; justify-content: center; border-radius: .625rem; }
 .tab-icon { width: 1.5rem; height: 1.5rem; opacity: .42; filter: grayscale(1); transition: opacity .16s ease; }
 .tab.active .tab-icon { opacity: 1; filter: none; }
