@@ -179,17 +179,19 @@ public class CompetitionController {
       throw new BusinessException(HttpStatus.CONFLICT, "COMPETITION_FULL", "报名已满");
     }
     String status = (Boolean) row.get("registration_requires_review") ? "PENDING" : "APPROVED";
+    Timestamp approvedAt = "APPROVED".equals(status) ? Timestamp.from(Instant.now()) : null;
     int resumed=jdbc.update("""
-        update competition_entries set status=?,registered_at=now(),approved_at=null,exam_real_name=?,exam_student_number=?,updated_at=now()
+        update competition_entries set status=?,registered_at=now(),approved_at=?,exam_real_name=?,exam_student_number=?,updated_at=now()
         where competition_id=? and user_id=? and status='CANCELLED'
-        """,status,exam?examEntry.realName().strip():null,exam?examEntry.studentNumber().strip():null,id,p.userId());
+        """,status,approvedAt,exam?examEntry.realName().strip():null,exam?examEntry.studentNumber().strip():null,id,p.userId());
     if(resumed==1)return ApiResponse.ok(null);
     try {
-      jdbc.update("insert into competition_entries(id,competition_id,user_id,status,registered_at,exam_real_name,exam_student_number) values(?,?,?,?,?,?,?)", ps -> {
+      jdbc.update("insert into competition_entries(id,competition_id,user_id,status,registered_at,approved_at,exam_real_name,exam_student_number) values(?,?,?,?,?,?,?,?)", ps -> {
         ps.setObject(1, UUID.randomUUID()); ps.setObject(2, id); ps.setObject(3, p.userId()); ps.setString(4, status);
         ps.setTimestamp(5, Timestamp.from(Instant.now()));
-        ps.setString(6, exam ? examEntry.realName().strip() : null);
-        ps.setString(7, exam ? examEntry.studentNumber().strip() : null);
+        if (approvedAt == null) ps.setNull(6, Types.TIMESTAMP); else ps.setTimestamp(6, approvedAt);
+        ps.setString(7, exam ? examEntry.realName().strip() : null);
+        ps.setString(8, exam ? examEntry.studentNumber().strip() : null);
       });
     } catch (DuplicateKeyException e) {
       throw new BusinessException(HttpStatus.CONFLICT, "COMPETITION_ALREADY_REGISTERED", "你已提交报名");
@@ -237,5 +239,5 @@ public class CompetitionController {
   private static BusinessException closedRegistration(){return new BusinessException(HttpStatus.CONFLICT,"COMPETITION_REGISTRATION_CLOSED","registration is closed");}
   private static BusinessException missing(){return new BusinessException(HttpStatus.NOT_FOUND,"COMPETITION_NOT_FOUND","competition not found");}
   private static void validate(Create r){if(r.type()==null||r.format()==null||!(r.bestOf()==3||r.bestOf()==5||r.bestOf()==7)||r.registrationStart()==null||r.registrationEnd()==null||r.startTime()==null||r.scope()==null||!Set.of("PUBLIC","MEMBERS_ONLY").contains(r.scope())||!r.registrationStart().isBefore(r.registrationEnd())||r.registrationEnd().isAfter(r.startTime())||(r.format()==CompetitionFormat.SINGLE_ELIMINATION&&r.maxParticipants()>64))throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,"VALIDATION_ERROR","invalid competition parameters");}
-  public record Create(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=120) String title,String description,CompetitionType type,CompetitionFormat format,@jakarta.validation.constraints.NotBlank String scope,boolean review,@jakarta.validation.constraints.Min(2) int maxParticipants,int bestOf,@jakarta.validation.constraints.NotBlank String location,Instant registrationStart,Instant registrationEnd,Instant startTime, @jakarta.validation.constraints.PositiveOrZero Long version){}
+  public record Create(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=120) String title,String description,CompetitionType type,CompetitionFormat format,@jakarta.validation.constraints.NotBlank String scope,boolean review,@jakarta.validation.constraints.Min(2) int maxParticipants,int bestOf,@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=200) String location,Instant registrationStart,Instant registrationEnd,Instant startTime, @jakarta.validation.constraints.PositiveOrZero Long version){}
 }
