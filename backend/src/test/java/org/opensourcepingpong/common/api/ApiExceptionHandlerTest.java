@@ -65,6 +65,27 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
+  void noResourceIsReportedAsNotFound() {
+    var response = handler.noResource(new org.springframework.web.servlet.resource.NoResourceFoundException(
+        org.springframework.http.HttpMethod.GET, "/missing"));
+
+    assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+    ApiResponse<Void> body = response.getBody();
+    assertNotNull(body);
+    assertEquals("ROUTE_NOT_FOUND", body.code());
+  }
+
+  @Test
+  void oversizedUploadIsReportedAsPayloadTooLarge() {
+    var response = handler.oversizedUpload(new org.springframework.web.multipart.MaxUploadSizeExceededException(4194304));
+
+    assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
+    ApiResponse<Void> body = response.getBody();
+    assertNotNull(body);
+    assertEquals("FILE_TOO_LARGE", body.code());
+  }
+
+  @Test
   void duplicateKeyIsReportedAsConflict() {
     var response = handler.duplicateKey(new DuplicateKeyException("duplicate key"));
 
