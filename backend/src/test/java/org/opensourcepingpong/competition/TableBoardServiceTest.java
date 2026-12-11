@@ -31,6 +31,14 @@ class TableBoardServiceTest {
   }
 
   @Test
+  void normalizingTableNumberRemovesAllWhitespaceAndCase() {
+    assertEquals("1号台", TableBoardService.normalize("1 号台"));
+    assertEquals("1号台", TableBoardService.normalize(" 1号台 "));
+    assertEquals("tablea", TableBoardService.normalize("Table A"));
+    assertEquals("1号台", TableBoardService.normalize("1\t号\n台"));
+  }
+
+  @Test
   void groupsPendingAndLiveMatchesByTable() {
     stubRows(row("1 号台", "PLAYING", T0, 1, 1), row("1 号台", "READY", T0.plusSeconds(900), 1, 2),
         row("2 号台", "READY", T0.plusSeconds(900), 1, 3));
