@@ -62,6 +62,28 @@ class MemberQrServiceTest {
   }
 
   @Test
+  void malformedCachedIdentityIsRejectedAsExpiredToken() {
+    when(values.get(anyString())).thenReturn("not-a-uuid");
+
+    var ex = assertThrows(BusinessException.class, () -> service.verify("token"));
+
+    assertEquals("QR_TOKEN_EXPIRED", ex.code());
+    assertEquals(org.springframework.http.HttpStatus.NOT_FOUND, ex.status());
+    verifyNoInteractions(memberships);
+  }
+
+  @Test
+  void cachedIdentityWithoutTimestampIsRejectedAsExpiredToken() {
+    UUID user = UUID.randomUUID();
+    when(values.get(anyString())).thenReturn(user.toString());
+    when(memberships.findByUserId(user)).thenReturn(Optional.of(new Membership(user, "OSC-0001")));
+
+    var ex = assertThrows(BusinessException.class, () -> service.verify("token"));
+
+    assertEquals("QR_TOKEN_EXPIRED", ex.code());
+  }
+
+  @Test
   void inactiveMemberTokenNoLongerVerifies() throws Exception {
     UUID user = UUID.randomUUID();
     Membership membership = new Membership(user, "OSC-0001");

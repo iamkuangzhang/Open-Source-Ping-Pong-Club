@@ -23,10 +23,15 @@ public class MemberQrService {
         String userId = redis.opsForValue().get(key(token));
         if (userId == null) throw new BusinessException(HttpStatus.NOT_FOUND,"QR_TOKEN_EXPIRED","二维码已过期");
         String[] identity = userId.split("\\|",2);
-        UUID id = UUID.fromString(identity[0]);
+        UUID id;
+        try {
+            id = UUID.fromString(identity[0]);
+        } catch (IllegalArgumentException malformed) {
+            throw expired();
+        }
         Membership member = active(id);
         if (identity.length != 2 || !member.getUpdatedAt().toString().equals(identity[1])) {
-            throw new BusinessException(HttpStatus.NOT_FOUND,"QR_TOKEN_EXPIRED","请出示新的成员身份码");
+            throw expired();
         }
         String name = applications.findFirstByUserIdAndStatusOrderByCreatedAtDescIdDesc(id, ApplicationStatus.APPROVED)
             .map(MembershipApplication::getRealName).map(String::strip).filter(value -> !value.isBlank()).orElse(null);
@@ -36,6 +41,7 @@ public class MemberQrService {
         return new Verification(name, member.getMemberNumber(), role, member.getStatus().name(), Instant.now());
     }
     private Membership active(UUID id) { Membership m=memberships.findByUserId(id).orElseThrow(()->new BusinessException(HttpStatus.FORBIDDEN,"QR_TOKEN_INVALID","不是正式成员")); if(m.getStatus()!=MembershipStatus.ACTIVE) throw new BusinessException(HttpStatus.FORBIDDEN,"QR_TOKEN_INVALID","成员状态无效"); return m; }
+    private static BusinessException expired() { return new BusinessException(HttpStatus.NOT_FOUND,"QR_TOKEN_EXPIRED","请出示新的成员身份码"); }
     private static String key(String token) { try{return "member:qr:"+Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);} }
     public record QrToken(String token,long expiresIn) {} public record Verification(String name,String memberNumber,String role,String status,Instant verifiedAt) {}
 }
