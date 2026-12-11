@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +63,24 @@ class MatchControllerTest {
 
     verify(authorization).require(operator, Permission.MATCH_SCORE_EDIT);
     verify(schedules).advance(match, a);
+  }
+
+  @Test
+  void scheduleUsesWhitespaceNormalizedTableNumberForConflictCheck() {
+    UUID match = UUID.randomUUID();
+    UUID competition = UUID.randomUUID();
+    when(jdbc.queryForList(contains("for update of c"), eq(match)))
+        .thenReturn(List.of(Map.of("id", competition, "status", "READY")));
+    when(jdbc.queryForObject(contains("regexp_replace"), eq(Boolean.class), eq(competition), eq(match), any(), any()))
+        .thenReturn(true);
+
+    var error = assertThrows(BusinessException.class, () -> controller.schedule(principal, match,
+        new MatchController.MatchSchedule(0L, Instant.parse("2026-12-12T10:00:00Z"), "1 号台")));
+
+    assertEquals("MATCH_TABLE_TAKEN", error.code());
+    var table = org.mockito.ArgumentCaptor.forClass(String.class);
+    verify(jdbc).queryForObject(contains("regexp_replace"), eq(Boolean.class), eq(competition), eq(match), any(), table.capture());
+    assertEquals("1号台", table.getValue());
   }
 
   @Test

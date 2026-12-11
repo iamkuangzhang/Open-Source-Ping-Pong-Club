@@ -86,10 +86,12 @@ public class MatchController {
         if (c.get("start_time") instanceof Timestamp start && request.scheduledAt().isBefore(start.toInstant())) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,"MATCH_SCHEDULE_BEFORE_START","场次时间不能早于赛事开始时间");
         }
+        String normalizedTable = TableBoardService.normalize(request.tableNumber());
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
-            select exists(select 1 from matches where competition_id=? and id<>? and scheduled_at=? and lower(table_number)=lower(?)
+            select exists(select 1 from matches where competition_id=? and id<>? and scheduled_at=?
+              and regexp_replace(lower(table_number), '[[:space:]]+', '', 'g')=?
               and status<>'COMPLETED')
-            """, Boolean.class, c.get("id"), id, Timestamp.from(request.scheduledAt()), request.tableNumber().strip()))) {
+            """, Boolean.class, c.get("id"), id, Timestamp.from(request.scheduledAt()), normalizedTable))) {
             throw new BusinessException(HttpStatus.CONFLICT,"MATCH_TABLE_TAKEN","该时刻同一球台已有其他场次");
         }
         int updated = jdbc.update("""
