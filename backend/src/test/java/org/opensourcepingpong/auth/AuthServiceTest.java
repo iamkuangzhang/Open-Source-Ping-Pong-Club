@@ -103,6 +103,27 @@ class AuthServiceTest {
   }
 
   @Test
+  void malformedCachedRefreshValueIsRejectedAsExpiredToken() {
+    when(values.get(anyString())).thenReturn("not-a-uuid");
+
+    var ex = assertThrows(BusinessException.class, () -> service.refresh("corrupted"));
+
+    assertEquals("AUTH_TOKEN_EXPIRED", ex.code());
+    verify(users, never()).findById(any());
+  }
+
+  @Test
+  void cachedRefreshValueWithoutCredentialVersionIsRejectedAsExpiredToken() {
+    User user = new User("alice", passwordEncoder.encode("correct-password"));
+    when(values.get(anyString())).thenReturn(user.getId() + ":" + user.getCredentialVersion());
+    when(users.findById(user.getId())).thenReturn(Optional.of(user));
+
+    var ex = assertThrows(BusinessException.class, () -> service.refresh("mismatched"));
+
+    assertEquals("AUTH_TOKEN_EXPIRED", ex.code());
+  }
+
+  @Test
   void missingRefreshTokenIsRejected() {
     when(values.get(anyString())).thenReturn(null);
 
