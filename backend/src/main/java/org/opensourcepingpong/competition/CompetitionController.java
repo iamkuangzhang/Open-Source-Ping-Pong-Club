@@ -141,7 +141,7 @@ public class CompetitionController {
   private static final String PUBLIC_MATCHES = """
       select m.id,m.round_number,m.match_number,m.group_id,m.status,m.player_a_user_id,m.player_b_user_id,
              a.nickname as player_a_name,b.nickname as player_b_name,m.winner_user_id,m.result_type,
-             m.player_a_games,m.player_b_games,m.best_of,m.version,m.scheduled_at,m.table_number,m.next_match_id,m.winner_to_slot
+             m.player_a_games,m.player_b_games,m.best_of,m.version,m.next_match_id,m.winner_to_slot
       from matches m join competitions c on c.id=m.competition_id
       left join user_profiles a on a.user_id=m.player_a_user_id
       left join user_profiles b on b.user_id=m.player_b_user_id

@@ -94,8 +94,6 @@ export type AppNotification = {
 
 export type Match = {
   games?: Array<{ game_number: number; player_a_score: number; player_b_score: number }>
-  scheduled_at?: string
-  table_number?: string
   id: string
   round_number: number
   match_number: number
@@ -106,7 +104,10 @@ export type Match = {
   player_a_name?: string
   player_b_name?: string
   competition_status?: string
+  competition_start_time?: string
   winner_user_id?: string
+  next_match_id?: string
+  winner_to_slot?: 'A' | 'B'
   result_type?: string
   player_a_games?: number
   player_b_games?: number
@@ -637,9 +638,11 @@ export const useAppStore = defineStore('app', {
       if (refreshToken) await api.post('/auth/logout', { refreshToken }).catch(() => undefined)
       this.success = '已退出登录'
     },
-    async updateProfile(payload: { nickname: string; realName?: string; avatarUrl?: string; college?: string; major?: string; grade?: string; bio?: string }) {
+    async updateProfile(payload: { nickname: string; realName?: string; college?: string; major?: string; grade?: string; bio?: string }, photoPath?: string) {
       await this.run(async () => {
-        this.me = await api.put<User>('/users/me', payload)
+        this.me = photoPath ? await api.uploadProfileAvatar<User>(photoPath, { nickname: payload.nickname,
+          realName: payload.realName ?? '', college: payload.college ?? '', major: payload.major ?? '',
+          grade: payload.grade ?? '', bio: payload.bio ?? '' }) : await api.put<User>('/users/me', payload)
       }, '资料已保存')
     },
     async applyMembership(payload: { realName: string; studentNumber: string; college: string; major: string; grade: string; phone: string; reason?: string }) {
@@ -829,11 +832,6 @@ export const useAppStore = defineStore('app', {
         await api.delete(`/competitions/${id}/entries/me`)
         await this.loadCompetitionDetail(id).catch(() => this.syncJoinedIds(id, false))
       }, '已退出报名')
-    },
-    async scoreMatch(match: Match, games: Array<{ a: number; b: number }>) {
-      await this.run(async () => {
-        await api.put(`/admin/matches/${match.id}/score`, { version: match.version, games })
-      }, '比赛结果已保存')
     },
     async createPlayPost(payload: Record<string, unknown>) {
       return this.run(async () => {

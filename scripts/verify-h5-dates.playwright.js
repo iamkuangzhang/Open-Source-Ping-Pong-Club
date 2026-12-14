@@ -28,10 +28,6 @@ async page => {
         let data = []
         if (r.method() !== 'GET') { mutations.push({ path, payload: r.postDataJSON() }); data = { id } }
         else if (path.endsWith('/membership/me/access')) data = { roles: ['PRESIDENT'], permissions: ['COMPETITION_MANAGE'], membership: null }
-        else if (path.endsWith('/matches/' + id)) data = {
-          id, version: 1, round_number: 1, match_number: 1, best_of: 3, status: 'READY', competition_status: 'READY',
-          scheduled_at: '2026-12-08T13:10:00Z', table_number: '验收球台'
-        }
         return request.fulfill({ json: { success: true, data } })
       })
       const tab = await ctx.newPage()
@@ -86,12 +82,5 @@ async page => {
       && payload.startTime === '2026-12-10T11:00:00.000Z', 'Wrong competition UTC timestamps')
   })
 
-  await scenario('match scheduling preserves day and time when saving', 390, '/pages/match/detail?id=' + id, async tab => {
-    await exact(tab, '安排球台与时间').click({ timeout: 7000 })
-    await chooseDate(tab.getByLabel('开打时间日期', { exact: true }), '2026-12-12')
-    const submitted = tab.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/schedule'))
-    await exact(tab, '保存安排').click()
-    assert((await submitted).postDataJSON().scheduledAt === '2026-12-12T13:10:00.000Z', 'Match schedule changed on save')
-  })
   return results
 }

@@ -79,13 +79,14 @@ public class GroupStandingsService {
             """, (rs, i) -> new Player(rs.getObject("user_id", UUID.class), rs.getString("nickname")), group.id());
         var matches = jdbc.query("""
             select m.player_a_user_id,m.player_b_user_id,m.winner_user_id,m.player_a_games,m.player_b_games,
-                coalesce(sum(g.player_a_score),0) points_a,coalesce(sum(g.player_b_score),0) points_b
+                coalesce(sum(g.player_a_score),0) points_a,coalesce(sum(g.player_b_score),0) points_b,
+                m.result_type<>'NORMAL' or count(g.id)=m.player_a_games+m.player_b_games points_known
             from matches m left join match_games g on g.match_id=m.id where m.group_id=? and m.status='COMPLETED'
                 and m.result_type in ('NORMAL','WALKOVER','RETIREMENT') and m.player_a_user_id is not null
                 and m.player_b_user_id is not null and m.winner_user_id in (m.player_a_user_id,m.player_b_user_id)
             group by m.id
             """, (rs, i) -> new GroupRanking.Match(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-                rs.getObject(3, UUID.class), rs.getLong(4), rs.getLong(5), rs.getLong(6), rs.getLong(7)), group.id());
+                rs.getObject(3, UUID.class), rs.getLong(4), rs.getLong(5), rs.getLong(6), rs.getLong(7), rs.getBoolean(8)), group.id());
         Map<UUID,Integer> ranks = new HashMap<>();
         if (decisions) jdbc.query("select user_id,final_rank from competition_group_tie_decisions where group_id=?",
             (org.springframework.jdbc.core.RowCallbackHandler) rs -> { ranks.put(rs.getObject(1, UUID.class), rs.getInt(2)); }, group.id());

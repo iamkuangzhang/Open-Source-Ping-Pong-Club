@@ -24,10 +24,15 @@ export function matchLabel(match: Match) {
   if (match.result_type === 'WALKOVER') return '弃权'
   if (match.result_type === 'RETIREMENT') return '退赛'
   if (match.status === 'COMPLETED') return '已结束'
-  if (!hasPlayers(match)) return '待确定对手'
+  if (!hasPlayers(match)) return '等待对手'
   return match.status === 'PLAYING' ? '进行中' : '待比赛'
 }
 
 export function scoringAvailable(match: Match, competitionStatus?: string) {
   return competitionStatus === 'RUNNING' && hasPlayers(match) && ['READY', 'PLAYING'].includes(match.status)
+}
+
+export function playerCanReport(match: Match, userId?: string, competitionStatus?: string) {
+  return !!userId && (match.player_a_user_id === userId || match.player_b_user_id === userId) &&
+    scoringAvailable(match, competitionStatus || match.competition_status)
 }

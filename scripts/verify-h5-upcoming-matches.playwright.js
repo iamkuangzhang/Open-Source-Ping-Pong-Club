@@ -31,16 +31,11 @@ async (page, qa) => {
     const isMine = m => m.player_a_user_id === player.id || m.player_b_user_id === player.id
     const myGames = schedule.filter(m => isMine(m) && m.status === 'READY' && m.player_a_user_id && m.player_b_user_id)
     assert(myGames.length >= 2, 'Expected at least two confirmed games for the same player')
-    const first = myGames[0]
-    const opponent = first.player_a_user_id === player.id ? first.player_b_name : first.player_a_name
-    const scheduledAt = new Date(Date.now() + 3 * 3600_000).toISOString()
-    const beijingTime = new Date(Date.parse(scheduledAt) + 8 * 3600_000).toISOString().slice(11, 16)
-    const tableNumber = '验收 2 号台'
-    await api('/admin/matches/' + first.id + '/schedule', {
-      method: 'PUT', token: manager.accessToken, data: { version: first.version, scheduledAt, tableNumber },
-    })
     const games = await api('/users/me/activity/upcoming-matches', { token: user.accessToken })
-    assert(games.items[0].id === first.id && games.items[0].opponentName === opponent, 'Wrong ordering or opponent')
+    const first = games.items[0]
+    const opponent = first.opponentName
+    assert(myGames.some(m => m.id === first.id) && first.availability === 'WAITING_EVENT', 'Expected my confirmed match before the event starts')
+    assert(!('scheduledAt' in first) && !('tableNumber' in first), 'Match scheduling fields must not be returned')
     assert(games.items.every(m => ![qa.knockout, qa.roundRobin].includes(m.competitionId)), 'Finished competition leaked into the list')
     assert(games.items.every(m => !schedule.some(other => other.id === m.id && !isMine(other))), 'Someone else’s match leaked into the list')
 
@@ -69,20 +64,19 @@ async (page, qa) => {
     const section = tab.locator('.upcoming-section')
     const rows = section.locator('.upcoming-row')
     await rows.first().getByText('对阵 ' + opponent, { exact: true }).waitFor()
-    await rows.first().getByText(tableNumber, { exact: false }).waitFor()
-    assert((await rows.first().innerText()).includes(beijingTime), 'Incorrect displayed time')
-    await section.getByText('时间待安排 · 球台待安排', { exact: true }).first().waitFor()
+    await rows.first().getByText('等待赛事开始', { exact: true }).waitFor()
     assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Upcoming games overflow a narrow viewport')
     await rows.first().press('Enter')
     await tab.waitForURL(url => url.hash.includes('/pages/match/detail') && url.hash.includes(first.id))
     await tab.getByText('场次详情', { exact: true }).waitFor()
+    assert(!(await tab.getByText('安排球台与时间', { exact: true }).count()), 'Scheduling is still visible')
     failNextUpcomingRequest = true
     await tab.goBack()
-    await section.getByText('暂时无法加载待打场次', { exact: true }).waitFor()
+    await section.getByText('暂时无法加载待完成场次', { exact: true }).waitFor()
     await tab.locator('.activity-row:not(.upcoming-row)').first().waitFor()
     await section.locator('button,uni-button').filter({ hasText: '重试' }).click()
-    await rows.first().getByText(tableNumber, { exact: false }).waitFor()
-    return 'Real HTTP + H5: current-user matches, order, unscheduled labels, keyboard details navigation, and scoped retry passed'
+    await rows.first().getByText('等待赛事开始', { exact: true }).waitFor()
+    return 'Real HTTP + H5: current-user matches, event availability, keyboard navigation, and scoped retry passed'
   } finally {
     for (const session of [user, manager]) {
       if (session) await api('/auth/logout', { method: 'POST', data: { refreshToken: session.refreshToken } }).catch(() => undefined)

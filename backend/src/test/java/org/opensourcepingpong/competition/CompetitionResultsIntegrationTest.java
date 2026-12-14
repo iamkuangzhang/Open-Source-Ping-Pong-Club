@@ -28,6 +28,170 @@ import org.springframework.transaction.annotation.Transactional;
 class CompetitionResultsIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired CompetitionStartService autoStart;
+    @Autowired ScheduleService schedules;
+
+    @Test void finalReportOpensRatingReviewButOnlyAuthorizedConfirmationWritesTheLedger() throws Exception {
+        UUID a=participant(), b=participant();
+        member(a,1400); member(b,1400);
+        UUID competition=tournament(a,"SINGLE_ELIMINATION","RATED","RUNNING");
+        UUID match=match(competition,stage(competition,"KNOCKOUT"),null,a,b,1,1);
+        String review="/api/v1/admin/competitions/{id}/result-preview", finish="/api/v1/admin/competitions/{id}/finalize";
+        var viceMinister=authentication(user(RoleCode.VICE_MINISTER));
+        mvc.perform(post(finish,competition).with(viceMinister)).andExpect(status().isConflict());
+        mvc.perform(put("/api/v1/matches/{id}/score",match).with(as(b)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":0,\"aGames\":2,\"bGames\":0}")).andExpect(status().isOk());
+        assertEquals("RESULT_CONFIRMING",jdbc.queryForObject("select status from competitions where id=?",String.class,competition));
+        assertEquals(0,jdbc.queryForObject("select count(*) from rating_ledger where competition_id=?",Integer.class,competition));
+        assertEquals(1400,jdbc.queryForObject("select current_rating from rating_accounts where user_id=?",Integer.class,a));
+        mvc.perform(get(review,competition).with(as(a))).andExpect(status().isForbidden());
+        mvc.perform(post(finish,competition).with(as(a))).andExpect(status().isForbidden());
+        for (var access : List.of(viceMinister, authentication(user(RoleCode.MINISTER)), authentication(user(RoleCode.VICE_PRESIDENT)), authentication(user(RoleCode.PRESIDENT)))) {
+            mvc.perform(get(review,competition).with(access)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("RESULT_CONFIRMING"))
+                .andExpect(jsonPath("$.data.ratings[0].before").value(1400)).andExpect(jsonPath("$.data.ratings[0].after").value(1408))
+                .andExpect(jsonPath("$.data.ratings[1].before").value(1400)).andExpect(jsonPath("$.data.ratings[1].after").value(1392));
+        }
+        mvc.perform(post(finish,competition).with(viceMinister)).andExpect(status().isOk());
+        mvc.perform(post(finish,competition).with(viceMinister)).andExpect(status().isOk());
+        assertEquals("FINISHED",jdbc.queryForObject("select status from competitions where id=?",String.class,competition));
+        assertEquals(1408,jdbc.queryForObject("select current_rating from rating_accounts where user_id=?",Integer.class,a));
+        assertEquals(1392,jdbc.queryForObject("select current_rating from rating_accounts where user_id=?",Integer.class,b));
+        assertEquals(2,jdbc.queryForObject("select count(*) from rating_ledger where competition_id=?",Integer.class,competition));
+    }
+
+    @Test void completionScanOnlyCatchesUpFullyPlayedKnockouts() {
+        UUID a=participant(), b=participant();
+        Map<String,UUID> events = new LinkedHashMap<>();
+        for (String name : List.of("complete", "incomplete", "roundRobin", "cancelled")) {
+            boolean group = "roundRobin".equals(name);
+            UUID event=tournament(a,group?"ROUND_ROBIN":"SINGLE_ELIMINATION","DAILY", "cancelled".equals(name)?"CANCELLED":"RUNNING");
+            UUID stage=stage(event,group?"GROUP":"KNOCKOUT");
+            finalResult(match(event,stage,null,a,b,2,1),a,b,"NORMAL",true);
+            if ("incomplete".equals(name)) match(event,stage,null,a,b,1,1);
+            events.put(name,event);
+        }
+        schedules.confirmCompletedKnockouts();
+        for (var event : events.entrySet()) {
+            String expected=switch(event.getKey()){case "complete" -> "RESULT_CONFIRMING"; case "cancelled" -> "CANCELLED"; default -> "RUNNING";};
+            assertEquals(expected,jdbc.queryForObject("select status from competitions where id=?",String.class,event.getValue()));
+        }
+    }
+
+    @Test void allScoreWritesRejectImpossibleGameTotalsWithoutChangingTheMatch() throws Exception {
+        UUID a=participant(), b=participant();
+        var manager=authentication(user(RoleCode.PRESIDENT));
+        UUID competition=tournament(a,"SINGLE_ELIMINATION","DAILY","RUNNING");
+        UUID game=match(competition,stage(competition,"KNOCKOUT"),null,a,b,1,1);
+        String base="/api/v1/admin/matches/{id}";
+        String score="{\"version\":0,\"aGames\":2,\"bGames\":0,\"games\":[{\"a\":13,\"b\":10},{\"a\":11,\"b\":9}]}";
+        mvc.perform(put("/api/v1/matches/{id}/score",game).with(as(a)).contentType(MediaType.APPLICATION_JSON).content(score))
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("MATCH_INVALID_SCORE"));
+        mvc.perform(put(base+"/score",game).with(manager).contentType(MediaType.APPLICATION_JSON).content(score))
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("MATCH_INVALID_SCORE"));
+        mvc.perform(put("/api/v1/matches/{id}/score",game).with(as(a)).contentType(MediaType.APPLICATION_JSON)
+            .content(score.replace("\"a\":13", "\"a\":12.9")))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(base+"/retirement",game).with(manager).contentType(MediaType.APPLICATION_JSON)
+            .content(special(b,0,false,"[{\"a\":10,\"b\":13}]").replace("{\"version\"", "{\"startedOnCourt\":true,\"version\"")))
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("MATCH_INVALID_SCORE"));
+        assertEquals("READY",jdbc.queryForObject("select status from matches where id=?",String.class,game));
+        assertEquals(0,jdbc.queryForObject("select count(*) from match_games where match_id=?",Integer.class,game));
+        mvc.perform(put("/api/v1/matches/{id}/score",game).with(as(a)).contentType(MediaType.APPLICATION_JSON)
+            .content(score.replace("\"a\":13", "\"a\":12"))).andExpect(status().isOk());
+        mvc.perform(put(base+"/correct-score",game).with(manager).contentType(MediaType.APPLICATION_JSON)
+            .content(score.replace("{\"version\":0", "{\"version\":1,\"reason\":\"比分复核\"")))
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("MATCH_INVALID_SCORE"));
+        assertEquals(12,jdbc.queryForObject("select player_a_score from match_games where match_id=? and game_number=1",Integer.class,game));
+    }
+
+    @Test void autoStartOnlyStartsDueArrangedEventsOnceAndLeavesMatchesReady() throws Exception {
+        UUID a=participant(), b=participant();
+        UUID due=tournament(a,"SINGLE_ELIMINATION","DAILY","READY");
+        UUID future=tournament(a,"SINGLE_ELIMINATION","DAILY","READY");
+        UUID arranging=tournament(a,"SINGLE_ELIMINATION","DAILY","ARRANGING");
+        UUID cancelled=tournament(a,"SINGLE_ELIMINATION","DAILY","CANCELLED");
+        UUID withoutDraw=tournament(a,"SINGLE_ELIMINATION","DAILY","READY");
+        UUID missingTime=tournament(a,"SINGLE_ELIMINATION","DAILY","READY");
+        jdbc.update("update competitions set start_time=now() where id in (?,?,?,?)",due,arranging,cancelled,withoutDraw);
+        jdbc.update("update competitions set start_time=now()+interval '1 minute' where id=?",future);
+        UUID dueMatch=match(due,stage(due,"KNOCKOUT"),null,a,b,1,1);
+        for (UUID c : List.of(future,arranging,cancelled,missingTime)) match(c,stage(c,"KNOCKOUT"),null,a,b,1,1);
+
+        autoStart.startDueCompetitions();
+        autoStart.startDueCompetitions();
+        assertEquals(1L,jdbc.queryForObject("select version from competitions where id=?",Long.class,due));
+        for (var expected : Map.of(due,"RUNNING",future,"READY",arranging,"ARRANGING",cancelled,"CANCELLED",withoutDraw,"READY",missingTime,"READY").entrySet()) {
+            assertEquals(expected.getValue(),jdbc.queryForObject("select status from competitions where id=?",String.class,expected.getKey()));
+        }
+        mvc.perform(get("/api/v1/matches/{id}",dueMatch)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.competition_status").value("RUNNING"))
+            .andExpect(jsonPath("$.data.competition_start_time").exists())
+            .andExpect(jsonPath("$.data.status").value("READY"));
+        mvc.perform(put("/api/v1/matches/{id}/score",dueMatch).with(as(a)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":0,\"aGames\":2,\"bGames\":0}")).andExpect(status().isOk());
+    }
+
+    @Test void participantsCanReportOnceWithoutIndividualStartAndUnlockTheNextMatch() throws Exception {
+        UUID a=participant(), b=participant(), c=participant(), d=participant();
+        UUID competition=tournament(a,"SINGLE_ELIMINATION","DAILY","READY"), stage=stage(competition,"KNOCKOUT");
+        UUID first=match(competition,stage,null,a,b,1,1), second=match(competition,stage,null,c,d,1,2);
+        UUID next=match(competition,stage,null,null,null,2,1);
+        jdbc.update("update matches set best_of=7,next_match_id=?,winner_to_slot='A' where id=?",next,first);
+        jdbc.update("update matches set best_of=7,next_match_id=?,winner_to_slot='B' where id=?",next,second);
+        jdbc.update("update matches set best_of=7 where id=?",next);
+        String endpoint="/api/v1/matches/{id}/score";
+        String fourNil="{\"version\":0,\"aGames\":0,\"bGames\":4}";
+        mvc.perform(put(endpoint,first).contentType(MediaType.APPLICATION_JSON).content(fourNil)).andExpect(status().isUnauthorized());
+        mvc.perform(put(endpoint,first).with(as(b)).contentType(MediaType.APPLICATION_JSON).content(fourNil)).andExpect(status().isConflict());
+        jdbc.update("update competitions set status='RUNNING' where id=?",competition);
+        mvc.perform(put(endpoint,first).with(as(c)).contentType(MediaType.APPLICATION_JSON).content(fourNil)).andExpect(status().isForbidden());
+        mvc.perform(put(endpoint,first).with(as(a)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":0,\"aGames\":4,\"bGames\":0,\"games\":[{\"a\":11,\"b\":5}]}")).andExpect(status().isUnprocessableEntity());
+        mvc.perform(put(endpoint,first).with(as(b)).contentType(MediaType.APPLICATION_JSON).content(fourNil)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/matches/{id}",first)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.player_b_games").value(4)).andExpect(jsonPath("$.data.games").isEmpty())
+            .andExpect(jsonPath("$.data.winner_user_id").value(b.toString())).andExpect(jsonPath("$.data.table_number").doesNotExist());
+        mvc.perform(put(endpoint,first).with(as(a)).contentType(MediaType.APPLICATION_JSON).content(fourNil))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATCH_VERSION_CONFLICT"));
+        mvc.perform(put(endpoint,next).with(as(b)).contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,\"aGames\":0,\"bGames\":4}"))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATCH_INVALID_STATE"));
+        mvc.perform(put(endpoint,second).with(as(c)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":0,\"aGames\":4,\"bGames\":0,\"games\":[{\"a\":11,\"b\":5},{\"a\":11,\"b\":6},{\"a\":11,\"b\":3},{\"a\":11,\"b\":6}]}"))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/matches/{id}",next)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.player_a_user_id").value(b.toString())).andExpect(jsonPath("$.data.player_b_user_id").value(c.toString()));
+        mvc.perform(put(endpoint,next).with(as(b)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":2,\"aGames\":4,\"bGames\":2}")).andExpect(status().isOk());
+        assertEquals(b,jdbc.queryForObject("select winner_user_id from matches where id=?",UUID.class,next));
+        assertEquals(3,jdbc.queryForObject("select count(*) from audit_logs where action='MATCH_SCORE_REPORTED' and target_id in (?,?,?)",Integer.class,first,second,next));
+    }
+
+    @Test void missingPointsKeepAnOtherwiseTiedGroupUnresolvedUntilCorrected() throws Exception {
+        UUID a=participant(), b=participant(), c=participant();
+        UUID competition=tournament(a,"ROUND_ROBIN","DAILY","RUNNING"), stage=stage(competition,"GROUP"), group=UUID.randomUUID();
+        jdbc.update("insert into competition_groups(id,stage_id,name,group_order) values (?,?,'A组',1)",group,stage);
+        for (UUID player : List.of(a,b,c)) jdbc.update("insert into competition_group_members(id,group_id,user_id) values (?,?,?)",UUID.randomUUID(),group,player);
+        UUID[] matches={match(competition,stage,group,a,b,1,1),match(competition,stage,group,b,c,2,2),match(competition,stage,group,c,a,3,3)};
+        UUID[] players={a,b,c};
+        var totals="\"aGames\":2,\"bGames\":0";
+        for (int i=0;i<3;i++) mvc.perform(put("/api/v1/matches/{id}/score",matches[i]).with(as(players[i]))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,"+totals+(i==0?"":",\"games\":[{\"a\":11,\"b\":8},{\"a\":11,\"b\":"+i+"}]")+"}"))
+            .andExpect(status().isOk());
+        String standings="/api/v1/competitions/{id}/group-standings";
+        mvc.perform(get(standings,competition)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[0].rows[2].tieStatus").value("TIE_UNRESOLVED"));
+        mvc.perform(put("/api/v1/admin/matches/{id}/correct-score",matches[0]).with(authentication(user(RoleCode.ADVISOR)))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"version\":1,"+totals+",\"reason\":\"补录比分\",\"games\":[{\"a\":11,\"b\":0},{\"a\":11,\"b\":1}]}"))
+            .andExpect(status().isOk());
+        mvc.perform(get(standings,competition)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[0].rows[0].userId").value(a.toString()))
+            .andExpect(jsonPath("$.data[0].rows[2].rank").value(3));
+    }
+
+    private org.springframework.test.web.servlet.request.RequestPostProcessor as(UUID id) {
+        return authentication(new UsernamePasswordAuthenticationToken(new AuthPrincipal(id,"qa_player"),null,List.of()));
+    }
 
     @Test void previewDoesNotSettleAndMatchesFinalRatingsForAnUnchangedSnapshot() throws Exception {
         var manager = authentication(user(RoleCode.PRESIDENT));
@@ -245,7 +409,7 @@ class CompetitionResultsIntegrationTest {
             .formatted(version,loser,eligible,games);
     }
     private UUID participant(){ return ((AuthPrincipal) user(RoleCode.NONE).getPrincipal()).userId(); }
-    private enum RoleCode { NONE, MINISTER, PRESIDENT, ADVISOR }
+    private enum RoleCode { NONE, VICE_MINISTER, MINISTER, VICE_PRESIDENT, PRESIDENT, ADVISOR }
     private UsernamePasswordAuthenticationToken user(RoleCode role) {
         UUID id=UUID.randomUUID();
         String account="qa_res_"+id.toString().substring(0,8);

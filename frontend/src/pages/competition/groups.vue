@@ -11,7 +11,7 @@ import { api } from '../../services/api'
 import { adminError } from '../../services/memberAdmin'
 import { useAppStore } from '../../stores/app'
 import { go } from '../../utils/ui'
-import { scoringAvailable } from '../../utils/matchDisplay'
+import { playerCanReport, scoringAvailable } from '../../utils/matchDisplay'
 import type { Match } from '../../stores/app'
 
 type Standing = { userId: string; nickname: string; rank: number; wins: number; losses: number; tieStatus: string }
@@ -38,7 +38,8 @@ async function load() {
   try {
     store.initApi()
     if (!id.value) throw new Error('缺少赛事标识')
-    if (manage.value && store.signedIn && !store.canManage) await store.loadPrivate().catch(() => undefined)
+    if (store.signedIn && !store.me) await store.loadPrivate()
+    else if (manage.value && store.signedIn && store.accessStatus !== 'success') await store.loadAccess()
     const [, data] = await Promise.all([
       store.selectCompetition(id.value), api.get<Group[]>(`/competitions/${id.value}/group-standings`)
     ])
@@ -53,9 +54,10 @@ async function load() {
 onLoad(query => { id.value = String(query?.id || ''); manage.value = query?.manage === '1' })
 onShow(() => { void load() })
 
+const canReport = (item: Match) => playerCanReport(item, store.me?.id, store.selectedCompetition?.status)
 function openMatch(item: Match) {
   const editable = manage.value && store.hasPermission('MATCH_SCORE_EDIT') && scoringAvailable(item, store.selectedCompetition?.status)
-  go(editable ? '/pages/match/scoring' : '/pages/match/detail', { id: item.id, competitionId: id.value })
+  go(editable || canReport(item) ? '/pages/match/scoring' : '/pages/match/detail', { id: item.id, ...(editable ? { manage: 1 } : {}) })
 }
 
 function decide(rank: number) {
@@ -113,7 +115,7 @@ async function saveTie() {
           <text>{{ member.wins + member.losses }}</text><text>{{ member.wins }}</text><text>{{ member.losses }}</text>
         </view>
       </view>
-      <text class="ranking-tip">{{ selected.completed ? '按胜场及并列比较规则计算' : '比赛进行中，当前为临时排名' }}</text>
+      <text class="ranking-tip">{{ !selected.completed ? '比赛进行中，当前为临时排名' : ties.length ? '并列未分出先后。若缺逐局比分，可请管理人员补录或裁定。' : '按胜场及并列比较规则计算' }}</text>
       <template v-if="canDecide">
         <view v-if="!ordering.length && ties.length" class="tie-actions">
           <button v-for="rank in ties" :key="rank" class="btn btn-secondary" @click="decide(rank)">裁定并列第 {{ rank }} 名</button>
@@ -136,7 +138,7 @@ async function saveTie() {
         <ErrorState v-if="store.scheduleStatus === 'error'" title="暂时无法读取本组场次" @retry="load" />
         <view v-else-if="!matches.length" class="empty-hint">本组赛程尚未生成</view>
         <view v-else class="match-list">
-          <MatchCard v-for="item in matches" :key="item.id" :item="item" @open="openMatch(item)" />
+          <MatchCard v-for="item in matches" :key="item.id" :item="item" :can-report="canReport(item)" @open="openMatch(item)" />
         </view>
       </view>
     </template>

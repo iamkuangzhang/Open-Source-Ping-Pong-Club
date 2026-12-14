@@ -91,7 +91,6 @@ class MatchAdvancementIntegrationTest {
         var finals = finished.stream().filter(row -> row.get("next_match_id") == null).toList();
         assertEquals(1, finals.size());
         assertNotNull(finals.getFirst().get("winner_user_id"));
-        schedules.confirming(fixture.manager(), fixture.competition());
         assertEquals("RESULT_CONFIRMING", jdbc.queryForObject(
             "select status from competitions where id=?", String.class, fixture.competition()));
     }

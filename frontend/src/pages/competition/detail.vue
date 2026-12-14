@@ -11,6 +11,7 @@ import LoadingState from '../../components/LoadingState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import { competitionType, formatDate, go, registrationStage, signInFor } from '../../utils/ui'
 import { usePageClock } from '../../utils/pageClock'
+import { hasPlayers, playerCanReport } from '../../utils/matchDisplay'
 
 const store = useAppStore()
 const now = usePageClock()
@@ -33,11 +34,12 @@ const full = computed(() => !!detail.value?.max_participants && (detail.value.pa
 const nextMatch = computed(() => {
   const user = store.me?.id
   if (!user || store.scheduleStatus !== 'success' || !['READY', 'RUNNING'].includes(detail.value?.status || '')) return undefined
-  return store.schedule.find(match => ['READY','PLAYING'].includes(match.status) && (match.player_a_user_id === user || match.player_b_user_id === user))
+  const mine = store.schedule.filter(match => ['READY','PLAYING'].includes(match.status) && (match.player_a_user_id === user || match.player_b_user_id === user))
+  return mine.find(hasPlayers) || mine[0]
 })
 const previewMatches = computed(() => {
   const matches = store.schedule
-  if (detail.value?.status !== 'FINISHED' || detail.value.format !== 'SINGLE_ELIMINATION') return matches.slice(0, 3)
+  if (!detail.value || !['RESULT_CONFIRMING','FINISHED'].includes(detail.value.status) || detail.value.format !== 'SINGLE_ELIMINATION') return matches.slice(0, 3)
   return [...matches].sort((a, b) => b.round_number - a.round_number || a.match_number - b.match_number).slice(0, 3)
 })
 const canApplyHere = computed(() => (!myEntry.value || myEntry.value.status === 'CANCELLED') && !restricted.value && !full.value &&
@@ -107,7 +109,7 @@ async function leave() {
     <ErrorState v-else-if="failed" title="暂时无法加载比赛详情" @retry="load" />
     <template v-else-if="detail">
       <view class="detail-hero">
-        <view class="label-line"><text :class="['type', { gold: (detail.competition_type || detail.type) === 'RATED' }]">{{ competitionType(detail.competition_type || detail.type) }}</text><StatusBadge :status="detail.status" :label="detail.status === 'REGISTRATION' && !registrationOpen ? closedHint : undefined" /></view>
+        <view class="label-line"><text :class="['type', { gold: (detail.competition_type || detail.type) === 'RATED' }]">{{ competitionType(detail.competition_type || detail.type) }}</text><StatusBadge :status="detail.status" :label="detail.status === 'REGISTRATION' && !registrationOpen ? closedHint : detail.status === 'RESULT_CONFIRMING' && detail.competition_type === 'RATED' ? '待结算' : undefined" /></view>
         <text class="detail-title">{{ detail.title }}</text>
         <text class="meta">{{ formatDate(detail.start_time) }}</text>
         <text class="meta">{{ detail.location || '地点待定' }}</text>
@@ -137,20 +139,26 @@ async function leave() {
       <view v-if="detail.status === 'CANCELLED'" class="notice notice-error">
         赛事已取消。{{ detail.cancel_reason ? `原因：${detail.cancel_reason}` : '请勿按原安排前往。' }}
       </view>
+      <view v-if="detail.status === 'RESULT_CONFIRMING'" class="section-panel next-match">
+        <text class="section-title">比赛已打完</text>
+        <text class="row-meta">{{ detail.competition_type === 'RATED' ? '管理人员确认后，积分会统一更新。' : '最终赛果等待管理人员确认。' }}</text>
+        <button v-if="store.hasPermission('COMPETITION_FINALIZE')" class="btn btn-primary" @click="go('/pages/competition/results-review', { id })">{{ detail.competition_type === 'RATED' ? '核对积分' : '核对赛果' }}</button>
+      </view>
       <view v-if="nextMatch" class="section-panel next-match">
         <text class="section-title">我的下一场</text>
         <text class="row-meta">第 {{ nextMatch.round_number }} 轮 · 第 {{ nextMatch.match_number }} 场</text>
-        <text class="row-meta">{{ formatDate(nextMatch.scheduled_at) }} · {{ nextMatch.table_number || '球台待安排' }}</text>
-        <button class="btn btn-secondary" @click="go('/pages/match/detail', { id: nextMatch.id })">查看这场对阵</button>
+        <text class="row-meta">{{ !hasPlayers(nextMatch) ? '等待对手' : detail.status === 'RUNNING' ? '双方已确定，可以开打' : '等待赛事开始' }}</text>
+        <button v-if="playerCanReport(nextMatch, store.me?.id, detail.status)" class="btn btn-primary" @click="go('/pages/match/scoring', { id: nextMatch.id })">填写比分</button>
+        <button v-else class="btn btn-secondary" @click="go('/pages/match/detail', { id: nextMatch.id })">查看这场对阵</button>
       </view>
       <view class="detail-section">
-        <SectionHeader :title="detail.status === 'FINISHED' ? '赛果' : '赛程'" :action="store.scheduleStatus === 'success' ? '完整赛程' : undefined"
+        <SectionHeader :title="['RESULT_CONFIRMING','FINISHED'].includes(detail.status) ? '赛果' : '赛程'" :action="store.scheduleStatus === 'success' ? '完整赛程' : undefined"
           @action="go(detail.format === 'ROUND_ROBIN' ? '/pages/competition/groups' : '/pages/competition/bracket', { id })" />
         <LoadingState v-if="['idle', 'loading'].includes(store.scheduleStatus)" text="正在读取赛程" />
         <ErrorState v-else-if="store.scheduleStatus === 'error'" title="无法读取赛程" @retry="load" />
         <EmptyState v-else-if="!store.schedule.length" title="赛程尚未公布" description="确认对阵后，可在这里查看场次。" />
         <MatchCard v-else v-for="(item, index) in previewMatches" :key="item.id" :item="item"
-          :label="index === 0 && detail.status === 'FINISHED' && detail.format === 'SINGLE_ELIMINATION' ? '决赛' : undefined"
+          :label="index === 0 && ['RESULT_CONFIRMING','FINISHED'].includes(detail.status) && detail.format === 'SINGLE_ELIMINATION' ? '决赛' : undefined"
           @open="go('/pages/match/detail', { id: item.id, competitionId: id })" />
       </view>
       <view v-if="detail.description" class="detail-section"><text class="section-title">比赛介绍</text><text class="body-copy">{{ detail.description }}</text></view>

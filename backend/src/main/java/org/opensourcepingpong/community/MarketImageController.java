@@ -1,13 +1,12 @@
 package org.opensourcepingpong.community;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.ApiResponse;
 import org.opensourcepingpong.common.api.BusinessException;
+import org.opensourcepingpong.common.media.ImageTypes;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -60,13 +59,7 @@ class MarketImageController {
     }
 
     static String imageType(byte[] b) {
-        if (b.length < 12) return null;
-        if ((b[0] & 255) == 255 && (b[1] & 255) == 216 && (b[2] & 255) == 255) return "image/jpeg";
-        byte[] png = {(byte) 137,80,78,71,13,10,26,10};
-        if (Arrays.equals(png, Arrays.copyOf(b, 8))) return "image/png";
-        if ("RIFF".equals(new String(b,0,4,StandardCharsets.US_ASCII))
-            && "WEBP".equals(new String(b,8,4,StandardCharsets.US_ASCII))) return "image/webp";
-        return null;
+        return ImageTypes.detect(b);
     }
 
     private static BusinessException invalidImage() {

@@ -27,6 +27,7 @@ const busy = ref(false)
 const finished = ref(false)
 const ready = computed(() => preview.value?.total && preview.value.blockers.length === 0)
 const delta = (before: number, after: number) => after - before > 0 ? `+${after - before}` : String(after - before)
+const isRated = computed(() => preview.value?.type === 'RATED')
 
 onLoad(query => { id.value = String(query?.id || '') })
 onShow(() => { if (!finished.value && !busy.value) void load() })
@@ -52,9 +53,9 @@ async function advance() {
       return
     }
     const decision = await uni.showModal({
-      title: '确认完成赛事？',
+      title: current.type === 'RATED' ? '确认结算积分？' : '确认完成赛事？',
       content: current.type === 'RATED' ? '赛事结果将锁定，并按确认时的实际积分统一结算。' : '赛事结果将锁定，本赛事不影响积分。',
-      confirmText: '确认完成'
+      confirmText: current.type === 'RATED' ? '确认结算' : '确认完成'
     })
     if (!decision.confirm) return
     await api.post(`/admin/competitions/${id.value}/finalize`)
@@ -66,13 +67,13 @@ async function advance() {
 
 <template>
   <view class="app-shell no-tabs results-page">
-    <AppHeader title="核对赛事结果" backable />
+    <AppHeader :title="isRated ? '核对积分' : '核对赛事结果'" backable />
     <LoadingState v-if="loading" text="正在读取赛果和积分预览" />
     <ErrorState v-else-if="error" title="无法查看核对清单" :description="error" @retry="load" />
     <view v-else-if="preview">
       <view class="summary">
         <view class="row-main"><text class="page-title">{{ preview.title }}</text><text class="row-meta">{{ competitionType(preview.type) }}</text></view>
-        <StatusBadge :status="finished ? 'FINISHED' : preview.status" />
+        <StatusBadge :status="finished ? 'FINISHED' : preview.status" :label="!finished && isRated && preview.status === 'RESULT_CONFIRMING' ? '待结算' : undefined" />
       </view>
       <view v-if="finished" class="notice notice-success" role="status">赛事已完成{{ preview.type === 'RATED' ? '，实际变动可在积分记录中核对' : '，结果已锁定' }}。</view>
       <view v-else class="stat-strip">
@@ -96,18 +97,23 @@ async function advance() {
         </view>
       </view>
       <view v-if="!finished" class="section">
-        <text class="section-title">{{ preview.type === 'RATED' ? '预计积分变化' : '积分结算' }}</text>
-        <text class="row-meta">{{ preview.type === 'RATED' ? '按当前账户和有效场次估算，正式结算可能随其他赛事或成员状态变化而更新。' : '这一场赛事不改变开源乓协积分。' }}</text>
+        <text class="section-title">{{ isRated ? '预计积分变化' : '积分结算' }}</text>
+        <text class="row-meta">{{ isRated ? '确认后一次性写入积分；如账户积分在此期间变动，会按确认时的积分计算。' : '这一场赛事不改变开源乓协积分。' }}</text>
         <view v-for="entry in preview.ratings" :key="entry.userId" class="list-row">
-          <text class="row-title">{{ entry.name }}</text><text>{{ entry.before }} → {{ entry.after }}（{{ delta(entry.before, entry.after) }}）</text>
+          <text class="row-title">{{ entry.name }}</text>
+          <view class="rating-change"><text class="row-meta">{{ entry.before }} → {{ entry.after }}</text>
+            <text :class="['delta', { positive: entry.after > entry.before, negative: entry.after < entry.before }]">{{ delta(entry.before, entry.after) }}</text>
+          </view>
         </view>
-        <text v-if="preview.type === 'RATED' && !preview.ratings.length" class="row-meta">当前没有符合计分条件的已完成场次。</text>
+        <text v-if="isRated && !preview.ratings.length" class="row-meta">当前没有符合计分条件的已完成场次。</text>
       </view>
+      <button v-if="!finished && preview.status === 'RESULT_CONFIRMING' && !preview.blockers.length" class="btn btn-text"
+        @click="go(preview.groups.length ? '/pages/competition/groups' : '/pages/competition/bracket', { id, manage: 1 })">查看赛程与比分</button>
       <view v-if="submitError" class="notice notice-error" role="alert">{{ submitError }} <button class="btn btn-text" @click="load">刷新预览</button></view>
       <BottomAction>
         <button v-if="finished" class="btn btn-primary btn-block" @click="go('/pages/competition/detail', { id })">查看正式结果</button>
         <button v-else class="btn btn-primary btn-block" :disabled="!ready || busy" @click="advance">
-          {{ busy ? '处理中…' : preview.status === 'RUNNING' ? '进入最终确认' : preview.type === 'RATED' ? '确认完成并结算' : '确认完成赛事' }}
+          {{ busy ? '处理中…' : preview.status === 'RUNNING' ? '进入最终确认' : isRated ? '确认结算并完成赛事' : '确认完成赛事' }}
         </button>
       </BottomAction>
     </view>
@@ -119,6 +125,10 @@ async function advance() {
 .summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin: .75rem 0; }
 .summary .page-title, .list-row { overflow-wrap: anywhere; }
 .list-row { gap: .75rem; }
+.rating-change { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: .25rem .65rem; flex: 0 0 auto; max-width: 65%; }
+.delta { min-width: 2rem; text-align: right; font-size: .9375rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.positive { color: #28604d; }
+.negative { color: #a0362c; }
 .group { margin-top: .75rem; padding-bottom: .35rem; }
 .notice button { margin-top: .5rem; }
 </style>

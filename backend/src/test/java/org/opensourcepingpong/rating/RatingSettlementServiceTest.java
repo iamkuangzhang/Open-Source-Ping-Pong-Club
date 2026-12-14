@@ -39,7 +39,7 @@ class RatingSettlementServiceTest {
 
     service.finalizeCompetition(operator, competition);
 
-    verify(authorization).require(operator, Permission.COMPETITION_MANAGE);
+    verify(authorization).require(operator, Permission.COMPETITION_FINALIZE);
     verify(jdbc, never()).queryForList(startsWith("select m.id,m.player_a_user_id"), eq(competition));
     verify(jdbc, never()).update(startsWith("insert into rating_ledger"), any(Object[].class));
   }

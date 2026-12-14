@@ -17,7 +17,8 @@ type Item = { id: string; kind: 'COMPETITION' | 'MEETUP' | 'MARKETPLACE' | 'FORU
   status: string; relation: string; eventAt?: string; recordedAt: string }
 type Page = { items: Item[]; page: number; hasMore: boolean }
 type UpcomingMatch = { id: string; competitionId: string; competitionTitle: string; roundNumber: number; matchNumber: number;
-  opponentName: string | null; scheduledAt: string | null; tableNumber: string | null }
+  opponentName: string | null; availability: 'CAN_REPORT' | 'WAITING_EVENT' | 'WAITING_OPPONENT' }
+const matchAvailability = { CAN_REPORT: '填写比分', WAITING_EVENT: '等待赛事开始', WAITING_OPPONENT: '等待对手' }
 const store = useAppStore()
 const section = ref<Section>('competitions')
 const rows = ref<Item[]>([])
@@ -74,8 +75,7 @@ function open(item: Item) {
 }
 async function loadMatches(next = 1) {
   if (matchesLoading.value || !store.signedIn) return
-  // Keep the last page on a failed "load more", but never show an outdated
-  // assignment after returning to this page if its refresh fails.
+  // Refresh match availability after returning from reporting a result.
   if (next === 1) {
     matches.value = []
     matchesMore.value = false
@@ -96,7 +96,7 @@ async function loadMatches(next = 1) {
   }
 }
 function openMatch(match: UpcomingMatch) {
-  go('/pages/match/detail', { id: match.id, competitionId: match.competitionId })
+  go(match.availability === 'CAN_REPORT' ? '/pages/match/scoring' : '/pages/match/detail', { id: match.id })
 }
 </script>
 
@@ -106,17 +106,17 @@ function openMatch(match: UpcomingMatch) {
     <EmptyState v-if="!store.signedIn" title="请先登录" action="去登录" @action="go('/pages/auth/login')" />
     <template v-else>
       <view v-if="section === 'competitions'" class="upcoming-section">
-        <SectionHeader title="待打场次" />
-        <LoadingState v-if="matchesLoading && !matches.length" variant="list" :rows="2" text="正在查找你的待打场次" />
-        <ErrorState v-else-if="matchesError && !matches.length" title="暂时无法加载待打场次" @retry="loadMatches()" />
-        <EmptyState v-else-if="!matches.length" title="暂无待打场次" description="赛程公布后，你的场次会显示在这里。" />
+        <SectionHeader title="待完成场次" />
+        <LoadingState v-if="matchesLoading && !matches.length" variant="list" :rows="2" text="正在查找你的场次" />
+        <ErrorState v-else-if="matchesError && !matches.length" title="暂时无法加载待完成场次" @retry="loadMatches()" />
+        <EmptyState v-else-if="!matches.length" title="暂无待完成场次" description="赛程公布后，你的场次会显示在这里。" />
         <view v-else class="menu-list">
           <button v-for="match in matches" :key="match.id" class="activity-row upcoming-row" role="button" tabindex="0"
             @click="openMatch(match)" @keydown="activateOnKey($event, () => openMatch(match))">
             <view class="activity-copy">
               <text class="row-meta">{{ match.competitionTitle }} · 第 {{ match.roundNumber }} 轮 · 第 {{ match.matchNumber }} 场</text>
               <text class="row-title">{{ match.opponentName?.trim() ? '对阵 ' + match.opponentName : '对手待确定' }}</text>
-              <text class="row-meta">{{ match.scheduledAt ? formatDate(match.scheduledAt) : '时间待安排' }} · {{ match.tableNumber?.trim() || '球台待安排' }}</text>
+              <text class="row-meta">{{ matchAvailability[match.availability] }}</text>
             </view>
             <AppIcon name="chevron-right" />
           </button>

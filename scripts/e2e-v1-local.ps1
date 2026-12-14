@@ -168,12 +168,34 @@ function Create-Competition([object]$Manager, [string]$Title, [string]$Format, [
   } $Manager.accessToken
 }
 
-function Run-All-Matches([object]$Manager, [string]$CompetitionId, [switch]$AvoidRoundRobinTies) {
+function Run-All-Matches([object]$Manager, [string]$CompetitionId, [switch]$AvoidRoundRobinTies, [object[]]$Players) {
   for ($round = 0; $round -lt 20; $round++) {
     $schedule = @(Invoke-Api "GET" "/competitions/$CompetitionId/schedule")
     $ready = @($schedule | Where-Object { $_.status -eq "READY" -and $_.player_a_user_id -and $_.player_b_user_id })
     if ($ready.Count -eq 0) { break }
     foreach ($match in $ready) {
+      if ($Players) {
+        $first = $round -eq 0 -and $match.match_number -eq 1
+        $a = $Players | Where-Object { $_.id -eq $match.player_a_user_id } | Select-Object -First 1
+        $b = $Players | Where-Object { $_.id -eq $match.player_b_user_id } | Select-Object -First 1
+        Assert-True ($null -ne $a -and $null -ne $b) 'Both sides must be able to report'
+        $result = if ($first) { @{version = $match.version; aGames = 0; bGames = 2} } else {
+          @{version = $match.version; aGames = 2; bGames = 0; games = @(@{a=12;b=10}, @{a=11;b=9})}
+        }
+        $reporter = if ($first) { $b } else { $a }
+        $endpoint = "/matches/$($match.id)/score"
+        if ($first) {
+          $invalid = @{version=$match.version; aGames=0; bGames=2; games=@(@{a=10;b=13}, @{a=9;b=11})}
+          Assert-ApiError 'MATCH_INVALID_SCORE' { Invoke-Api 'PUT' $endpoint $invalid $reporter.accessToken }
+        }
+        Invoke-Api 'PUT' $endpoint $result $reporter.accessToken | Out-Null
+        if ($first) {
+          Assert-ApiError 'MATCH_VERSION_CONFLICT' { Invoke-Api 'PUT' $endpoint $result $a.accessToken }
+          $saved = Invoke-Api 'GET' "/matches/$($match.id)"
+          Assert-True ($saved.winner_user_id -eq $b.id -and @($saved.games).Count -eq 0) 'Aggregate-only score must not fabricate games'
+        }
+        continue
+      }
       Invoke-Api "POST" "/admin/matches/$($match.id)/start" $null $Manager.accessToken | Out-Null
       $fresh = Invoke-Api "GET" "/matches/$($match.id)"
       $games = @(@{ a = 11; b = 8 }, @{ a = 11; b = 9 })
@@ -276,8 +298,9 @@ Assert-True (@($sePreview.matches).Count -eq 7) "8-player knockout preview must 
 Assert-True ((Invoke-Api "GET" "/competitions/$($se.id)/schedule").Count -eq 0) "Preview must not persist matches"
 Invoke-Api "POST" "/admin/competitions/$($se.id)/arrange" @{ seed = $Seed } $manager.accessToken | Out-Null
 Invoke-Api "POST" "/admin/competitions/$($se.id)/start" $null $manager.accessToken | Out-Null
-Run-All-Matches $manager $se.id
-Invoke-Api "POST" "/admin/competitions/$($se.id)/enter-result-confirming" $null $manager.accessToken | Out-Null
+Run-All-Matches $manager $se.id -Players $users
+Write-Output 'Match scoring: player self-report, aggregate-only result, duplicate lock and automatic knockout advancement PASS'
+Assert-True ((Invoke-Api 'GET' "/competitions/$($se.id)").status -eq 'RESULT_CONFIRMING') 'The final must automatically open result confirmation'
 if ($HardeningGate) {
   $resultPreview = Invoke-Api "GET" "/admin/competitions/$($se.id)/result-preview" $null $manager.accessToken
   Assert-True ($resultPreview.completed -eq 7 -and $resultPreview.status -eq "RESULT_CONFIRMING") "Final settlement preview did not include seven completed matches"
@@ -357,6 +380,26 @@ update competitions set registration_start=now()-interval '1 hour',registration_
   $freshQr = Invoke-Api "POST" "/membership/me/qr" $null $member.accessToken
   Assert-True ((Invoke-Api "GET" "/public/member-verifications/$($freshQr.token)").status -eq "ACTIVE") "Restored member cannot obtain a fresh identity QR"
   Write-Output "Deadline, arrangement fingerprint, multi-group, member restore, QR revocation PASS"
+
+  $timed = Create-Competition $manager "$prefix Auto Start" 'SINGLE_ELIMINATION' 'DAILY' 2
+  Invoke-Api 'POST' "/admin/competitions/$($timed.id)/publish" $null $manager.accessToken | Out-Null
+  foreach ($user in @($users | Select-Object -First 2)) {
+    Invoke-Api 'POST' "/competitions/$($timed.id)/entries" $null $user.accessToken | Out-Null
+  }
+  Invoke-Api 'POST' "/admin/competitions/$($timed.id)/close-registration" $null $manager.accessToken | Out-Null
+  Invoke-Api 'POST' "/admin/competitions/$($timed.id)/arrange" @{seed=$Seed} $manager.accessToken | Out-Null
+  Assert-True ((Invoke-Api 'GET' "/competitions/$($timed.id)").status -eq 'READY') 'A future competition must still be ready'
+  Invoke-ProjectSql "update competitions set start_time=now()+interval '2 seconds' where id='$($timed.id)'"
+  for ($attempt = 0; $attempt -lt 20; $attempt++) {
+    $live = Invoke-Api 'GET' "/competitions/$($timed.id)"
+    if ($live.status -eq 'RUNNING') { break }
+    Start-Sleep -Milliseconds 400
+  }
+  Assert-True ($live.status -eq 'RUNNING') 'The scheduler did not start the competition at the scheduled time'
+  Run-All-Matches $manager $timed.id -Players @($users | Select-Object -First 2)
+  $timedMatches = @(Invoke-Api 'GET' "/competitions/$($timed.id)/schedule")
+  Assert-True ($timedMatches.Count -eq 1 -and $timedMatches[0].status -eq 'COMPLETED') 'The automatically started event did not accept player scores'
+  Write-Output 'Scheduled start: future event stays ready, starts without admin, then accepts player scores PASS'
 }
 
 if ($Sprint2Gate) {
