@@ -31,8 +31,10 @@ async page => {
     } finally { await ctx.close() }
   }
 
-  await scenario('/pages/profile/edit', ['输入你的真实姓名', '粘贴图片链接', '例如：计算机学院', '例如：软件工程', '例如：2026 级', '例如：周末常练球'], {
+  await scenario('/pages/profile/edit', ['输入你的真实姓名', '例如：计算机学院', '例如：软件工程', '例如：2026 级', '例如：周末常练球'], {
     after: async tab => {
+      await tab.getByText('从相册选择头像', { exact: true }).waitFor()
+      assert(!(await tab.getByText('头像链接（选填）', { exact: true }).count()), 'The URL field should not be shown')
       const textboxes = tab.locator('.edit-page input:visible')
       const nickname = textboxes.first()
       assert(await nickname.inputValue() === user.nickname, 'Existing profile data was replaced by a hint')
@@ -47,7 +49,7 @@ async page => {
       await tab.getByText('保存资料', { exact: true }).click()
       const values = (await save).postDataJSON()
       assert(values.nickname === user.nickname && values.realName === '' && values.college === ''
-        && values.bio === '' && values.avatarUrl === '', 'Save did not preserve the empty fields and existing nickname')
+        && values.bio === '' && !('avatarUrl' in values), 'Text-only save should preserve the avatar and existing nickname')
     }
   }, 320)
   await scenario('/pages/membership/apply', ['输入完整学号', '例如：计算机学院', '输入常用手机号'])

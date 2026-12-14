@@ -37,7 +37,7 @@ class UpcomingMatchesIntegrationTest {
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
     }
 
-    @Test void selectsOnlyMyUnplayedMatchesAndShowsBothAssignedAndYetToBeAssignedDetails() throws Exception {
+    @Test void selectsOnlyMyOpenMatchesAndPutsReportableMatchesFirstWithoutSchedulingDetails() throws Exception {
         UUID me = player("本人"), opponent = player("对手公开昵称"), other = player("其他选手"), spectator = player("旁观者");
         Event ready = event(me, "READY");
         Event running = event(me, "RUNNING");
@@ -47,25 +47,26 @@ class UpcomingMatchesIntegrationTest {
         match(ready, opponent, other, 3, "READY", null, START, "4 号台");
         match(running, me, null, 2, "COMPLETED", "BYE", null, null);
         match(running, me, opponent, 3, "COMPLETED", "NORMAL", null, null);
-        match(running, opponent, me, 4, "PLAYING", null, START, "1 号台");
+        UUID playing = match(running, opponent, me, 4, "PLAYING", null, START, "1 号台");
         for (String excluded : List.of("DRAFT", "ARRANGING", "CANCELLED", "RESULT_CONFIRMING", "FINISHED")) {
             match(event(me, excluded), me, opponent, 1, "READY", null, START, "5 号台");
         }
 
         mvc.perform(get(PATH).with(as(me)).param("userId", other.toString()))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(3))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(4))
             .andExpect(jsonPath("$.data.items[0].id").value(earlier.toString()))
             .andExpect(jsonPath("$.data.items[0].competitionId").value(running.id().toString()))
             .andExpect(jsonPath("$.data.items[0].opponentName").value("对手公开昵称"))
-            .andExpect(jsonPath("$.data.items[0].scheduledAt").value("2030-01-10T09:00:00Z"))
-            .andExpect(jsonPath("$.data.items[0].tableNumber").value("2 号台"))
+            .andExpect(jsonPath("$.data.items[0].availability").value("CAN_REPORT"))
+            .andExpect(jsonPath("$.data.items[0].scheduledAt").doesNotExist())
+            .andExpect(jsonPath("$.data.items[0].tableNumber").doesNotExist())
             .andExpect(jsonPath("$.data.items[0].realName").doesNotExist())
-            .andExpect(jsonPath("$.data.items[1].id").value(later.toString()))
-            .andExpect(jsonPath("$.data.items[1].opponentName").value("对手公开昵称"))
-            .andExpect(jsonPath("$.data.items[2].id").value(unscheduled.toString()))
-            .andExpect(jsonPath("$.data.items[2].opponentName").doesNotExist())
-            .andExpect(jsonPath("$.data.items[2].scheduledAt").doesNotExist())
-            .andExpect(jsonPath("$.data.items[2].tableNumber").doesNotExist());
+            .andExpect(jsonPath("$.data.items[1].id").value(playing.toString()))
+            .andExpect(jsonPath("$.data.items[2].id").value(later.toString()))
+            .andExpect(jsonPath("$.data.items[2].availability").value("WAITING_EVENT"))
+            .andExpect(jsonPath("$.data.items[3].id").value(unscheduled.toString()))
+            .andExpect(jsonPath("$.data.items[3].opponentName").doesNotExist())
+            .andExpect(jsonPath("$.data.items[3].availability").value("WAITING_OPPONENT"));
         mvc.perform(get(PATH).with(as(spectator))).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.items").isEmpty());
     }

@@ -126,22 +126,23 @@ function download(path: string, retry = true): Promise<string> {
   }))
 }
 
-function uploadImage(filePath: string, retry = true): Promise<{ id: string }> {
+function uploadImageFile<T>(path: string, filePath: string, formData?: Record<string, string>, retry = true): Promise<T> {
   const session = apiConfig.accessToken
   const revision = apiConfig.sessionRevision
   return new Promise((resolve, reject) => uni.uploadFile({
-    url: `${apiConfig.baseUrl}/files/images`,
+    url: `${apiConfig.baseUrl}${path}`,
     filePath,
     name: 'file',
+    formData,
     header: apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {},
     success: async response => {
       if (session && apiConfig.sessionRevision !== revision) return reject(sessionChanged())
       if (response.statusCode === 401 && retry && session && apiConfig.refreshToken) {
-        try { await recoverSession(revision, session); return resolve(uploadImage(filePath, false)) } catch (error) { return reject(error) }
+        try { await recoverSession(revision, session); return resolve(uploadImageFile<T>(path, filePath, formData, false)) } catch (error) { return reject(error) }
       }
-      let payload: ApiResponse<{ id: string }> | undefined
+      let payload: ApiResponse<T> | undefined
       try { payload = JSON.parse(response.data) } catch { /* A proxy may return a non-JSON error body. */ }
-      if (response.statusCode < 300 && payload?.success && payload.data?.id) return resolve(payload.data)
+      if (response.statusCode < 300 && payload?.success && payload.data != null) return resolve(payload.data)
       const error = new Error(payload?.message || '图片未上传，请检查图片大小或网络') as ApiError
       error.statusCode = response.statusCode
       error.code = payload?.code
@@ -152,7 +153,7 @@ function uploadImage(filePath: string, retry = true): Promise<{ id: string }> {
 }
 
 export function mediaUrl(value?: string) {
-  return value?.startsWith('/public/market-images/') ? apiConfig.baseUrl + value : value
+  return value && (value.startsWith('/public/market-images/') || value.startsWith('/public/avatars/')) ? apiConfig.baseUrl + value : value
 }
 
 export const api = {
@@ -161,5 +162,6 @@ export const api = {
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   delete: <T>(path: string) => request<T>('DELETE', path),
   download,
-  uploadImage
+  uploadImage: (filePath: string) => uploadImageFile<{ id: string }>('/files/images', filePath),
+  uploadProfileAvatar: <T>(filePath: string, fields: Record<string, string>) => uploadImageFile<T>('/users/me/with-avatar', filePath, fields)
 }

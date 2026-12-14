@@ -98,7 +98,7 @@ public class RatingSettlementService {
 
   @Transactional
   public void finalizeCompetition(UUID operator, UUID competitionId) {
-    authorization.require(operator, Permission.COMPETITION_MANAGE);
+    authorization.require(operator, Permission.COMPETITION_FINALIZE);
     var competition = one("select competition_type,status from competitions where id=? for update", competitionId, "COMPETITION_NOT_FOUND");
     var prior = jdbc.queryForList("select status from rating_settlements where competition_id=?", competitionId);
     if (!prior.isEmpty() && "COMPLETED".equals(prior.getFirst().get("status"))

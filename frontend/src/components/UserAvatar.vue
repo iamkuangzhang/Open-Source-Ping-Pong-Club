@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { mediaUrl } from '../services/api'
 
 const props = withDefaults(defineProps<{ name?: string; src?: string; size?: 'sm' | 'md' | 'lg'; placeholder?: boolean }>(), { name: '球友', size: 'md', placeholder: false })
 const imageFailed = ref(false)
-const resolvedSrc = computed(() => props.src?.trim() && !imageFailed.value ? props.src.trim() : '/static/avatar/default-avatar-256.png')
+const resolvedSrc = computed(() => !imageFailed.value && mediaUrl(props.src?.trim()) || '/static/avatar/default-avatar-256.png')
 const isDefault = computed(() => !props.src?.trim() || imageFailed.value)
 
 watch(() => props.src, () => { imageFailed.value = false })

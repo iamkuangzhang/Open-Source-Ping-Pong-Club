@@ -185,16 +185,23 @@ class AlgorithmsTest {
         new ScoreValidator.Game(11, 0),
         new ScoreValidator.Game(11, 9),
         new ScoreValidator.Game(12, 10),
+        new ScoreValidator.Game(13, 11),
         new ScoreValidator.Game(15, 13),
+        new ScoreValidator.Game(25, 23),
         new ScoreValidator.Game(0, 11),
         new ScoreValidator.Game(9, 11),
         new ScoreValidator.Game(10, 12))) {
-      assertTrue(ScoreValidator.winner(game) == 0 || ScoreValidator.winner(game) == 1);
+      assertEquals(game.a() > game.b() ? 0 : 1, ScoreValidator.winner(game));
     }
     for (var game : List.of(
         new ScoreValidator.Game(10, 8),
+        new ScoreValidator.Game(10, 10),
         new ScoreValidator.Game(11, 10),
+        new ScoreValidator.Game(12, 9),
         new ScoreValidator.Game(12, 11),
+        new ScoreValidator.Game(13, 10),
+        new ScoreValidator.Game(10, 13),
+        new ScoreValidator.Game(26, 23),
         new ScoreValidator.Game(-1, 11),
         new ScoreValidator.Game(11, -1))) {
       assertThrows(IllegalArgumentException.class, () -> ScoreValidator.winner(game));

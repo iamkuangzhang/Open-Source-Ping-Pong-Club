@@ -38,6 +38,8 @@ status：
 - created_at
 - updated_at
 
+`user_avatars` 每个用户最多保存一张上传头像：`user_id` 对应个人资料、`id` 是公开图片地址使用的随机标识，另存图片类型和字节。替换头像会更新标识和 `user_profiles.avatar_url`，不保留旧文件。
+
 ## 3. membership_applications
 
 - id UUID PK

@@ -106,12 +106,6 @@ const actions = computed(() => {
       enabled: status === 'RUNNING'
     },
     {
-      key: 'board',
-      title: '球台看板',
-      desc: '按球台查看待打与进行中的场次，只读',
-      enabled: ['READY', 'RUNNING'].includes(status || '')
-    },
-    {
       key: 'result',
       title: '结果确认',
       desc: detail.value?.competition_type === 'RATED' ? '核对赛果与预计积分变化' : '核对赛果与排名',
@@ -145,13 +139,15 @@ const nextStep = computed(() => {
     case 'ARRANGING':
       return { key: 'arrange', label: '预览编排', title: '报名已结束', desc: '先预览对阵，再确认生成正式赛程。' }
     case 'READY':
-      return { key: 'control', label: '开始比赛', title: '正式赛程已生成', desc: '赛事开始后可以逐场开赛和录入比分。' }
+      return { key: 'control', label: '提前开赛', title: '正式赛程已生成', desc: '到计划时间自动开赛，无需手动操作。赛事开始后，双方已确定的场次可以直接开打。' }
     case 'RUNNING':
       return scheduleKnown.value && store.schedule.length && store.completedMatches === store.schedule.length
         ? { key: 'result', label: '核对赛果', title: '全部场次已完成', desc: '核对比赛结果后，再确认结束赛事。' }
         : { key: 'score', label: '管理场次', title: '比赛进行中', desc: '查看对阵，录入已完成场次的比分。' }
     case 'RESULT_CONFIRMING':
-      return { key: 'result', label: '确认赛果', title: '等待最终确认', desc: '最终确认后将锁定结果。积分赛会同时结算积分。' }
+      return detail.value.competition_type === 'RATED'
+        ? { key: 'result', label: '核对积分', title: '比赛已打完，等待结算积分', desc: '核对每位选手的积分变化后再确认。确认后赛果锁定。' }
+        : { key: 'result', label: '确认赛果', title: '比赛已打完，等待确认', desc: '确认后将锁定赛果。' }
     default:
       return undefined
   }
@@ -164,7 +160,6 @@ async function act(key: string) {
   if (key === 'entries') return go('/pages/competition/entries', { id: id.value })
   if (key === 'arrange') return go('/pages/competition/arrange', { id: id.value })
   if (key === 'score') return go(detail.value?.format === 'ROUND_ROBIN' ? '/pages/competition/groups' : '/pages/competition/bracket', { id: id.value, manage: 1 })
-  if (key === 'board') return go('/pages/competition/table-board', { id: id.value })
   if (key === 'settings') return go('/pages/competition/create', { id: id.value })
   if (key === 'control') return command(status === 'DRAFT' ? 'publish' : status === 'REGISTRATION' ? 'close-registration' : 'start')
   if (key === 'result') return go('/pages/competition/results-review', { id: id.value })

@@ -8,12 +8,21 @@ import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
 
 @Service
 public class ScheduleService {
+ private static final String KNOCKOUT_READY_FOR_CONFIRMATION = """
+     c.status='RUNNING' and c.format='SINGLE_ELIMINATION'
+     and exists (select 1 from matches final_match where final_match.competition_id=c.id
+       and final_match.group_id is null and final_match.next_match_id is null
+       and final_match.status='COMPLETED' and final_match.winner_user_id is not null
+       and final_match.result_type in ('NORMAL','WALKOVER','RETIREMENT'))
+     and not exists (select 1 from matches pending where pending.competition_id=c.id and pending.status<>'COMPLETED')
+     """;
  private final JdbcTemplate jdbc;private final AuthorizationService auth;
  public ScheduleService(JdbcTemplate jdbc,AuthorizationService auth){this.jdbc=jdbc;this.auth=auth;}
  public Map<String,Object> preview(UUID admin,UUID competition,long seed){return preview(admin,competition,seed,1,null);}
@@ -117,8 +126,9 @@ public class ScheduleService {
   saveStatus(competition, row, "start");
  }
  @Transactional public void confirming(UUID admin, UUID competition) {
-  auth.require(admin, Permission.COMPETITION_MANAGE);
+  auth.require(admin, Permission.COMPETITION_FINALIZE);
   var row = one("select status from competitions where id=? for update", competition, "COMPETITION_NOT_FOUND");
+  if ("RESULT_CONFIRMING".equals(row.get("status"))) return;
   var counts = jdbc.queryForMap("""
       select count(*) total, count(*) filter (where status<>'COMPLETED') pending from matches where competition_id=?
       """, competition);
@@ -127,6 +137,19 @@ public class ScheduleService {
   }
   saveStatus(competition, row, "confirm");
  }
+
+ // Catch events completed before this version was started; never write rating data here.
+ @Scheduled(initialDelayString="${app.competitions.completion-scan-ms:5000}",
+     fixedDelayString="${app.competitions.completion-scan-ms:5000}")
+ @Transactional
+ public int confirmCompletedKnockouts() {
+  return jdbc.update("""
+      with completed as (select c.id from competitions c where %s
+          order by c.id limit 100 for update of c skip locked)
+      update competitions c set status='RESULT_CONFIRMING',updated_at=now(),version=c.version+1
+      from completed where c.id=completed.id and c.status='RUNNING'
+      """.formatted(KNOCKOUT_READY_FOR_CONFIRMATION));
+ }
  private void saveStatus(UUID competition, Map<String,Object> row, String action) {
   jdbc.update("update competitions set status=?,updated_at=now(),version=version+1 where id=?",
       CompetitionStateMachine.next(CompetitionStatus.valueOf((String)row.get("status")),action).name(), competition);
@@ -134,7 +157,11 @@ public class ScheduleService {
  @Transactional public void advance(UUID match,UUID winner){
   var source=one("select competition_id,status,winner_user_id,next_match_id,winner_to_slot from matches where id=?",match,"MATCH_NOT_FOUND");
   if(!"COMPLETED".equals(source.get("status"))||!winner.equals(source.get("winner_user_id")))throw advancementConflict();
-  if(source.get("next_match_id")==null)return;
+  if(source.get("next_match_id")==null){
+   jdbc.update("update competitions c set status='RESULT_CONFIRMING',updated_at=now(),version=c.version+1 where c.id=? and "
+       + KNOCKOUT_READY_FOR_CONFIRMATION,source.get("competition_id"));
+   return;
+  }
   UUID next=(UUID)source.get("next_match_id");
   String slot=(String)source.get("winner_to_slot");
   if(!"A".equals(slot)&&!"B".equals(slot))throw advancementConflict();

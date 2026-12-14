@@ -16,7 +16,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.opensourcepingpong.competition.ScheduleService;
 import org.opensourcepingpong.competition.GroupStandingsService;
 import org.opensourcepingpong.competition.ExamResultExport;
-import org.opensourcepingpong.competition.TableBoardService;
 import org.opensourcepingpong.rating.RatingSettlementService;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -40,7 +39,6 @@ class SecurityConfigurationTest {
     @MockBean ScheduleService scheduleService;
     @MockBean GroupStandingsService groupStandingsService;
     @MockBean ExamResultExport examResultExport;
-    @MockBean TableBoardService tableBoardService;
     @MockBean RatingSettlementService ratingSettlementService;
     @Autowired MockMvc mockMvc;
 

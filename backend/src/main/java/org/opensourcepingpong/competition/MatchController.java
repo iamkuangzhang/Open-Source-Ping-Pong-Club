@@ -1,7 +1,13 @@
 package org.opensourcepingpong.competition;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -42,7 +48,8 @@ public class MatchController {
     @GetMapping("/matches/{id}")
     ApiResponse<?> get(@PathVariable UUID id) {
         var rows = jdbc.queryForList("""
-            select m.*, a.nickname player_a_name, b.nickname player_b_name, c.status competition_status
+            select m.*, a.nickname player_a_name, b.nickname player_b_name, c.status competition_status,
+                   c.start_time competition_start_time
             from matches m join competitions c on c.id=m.competition_id
             left join user_profiles a on a.user_id=m.player_a_user_id
             left join user_profiles b on b.user_id=m.player_b_user_id
@@ -51,6 +58,8 @@ public class MatchController {
         if (rows.isEmpty()) throw missing();
         var view = new LinkedHashMap<>(rows.getFirst());
         view.remove("result_reason");
+        view.remove("scheduled_at");
+        view.remove("table_number");
         view.put("games", jdbc.queryForList("""
             select game_number,player_a_score,player_b_score
             from match_games where match_id=? order by game_number
@@ -72,75 +81,52 @@ public class MatchController {
         return ApiResponse.ok(null);
     }
 
-    @PutMapping("/admin/matches/{id}/schedule")
-    @Transactional
-    ApiResponse<Void> schedule(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID id,
-                               @Valid @RequestBody MatchSchedule request) {
-        auth.require(principal.userId(), Permission.COMPETITION_MANAGE);
-        var rows = jdbc.queryForList("""
-            select c.id,c.start_time,c.status from competitions c join matches m on m.competition_id=c.id where m.id=? for update of c
-            """, id);
-        if (rows.isEmpty()) throw missing();
-        var c = rows.getFirst();
-        if (!"READY".equals(c.get("status")) && !"RUNNING".equals(c.get("status"))) throw state();
-        if (c.get("start_time") instanceof Timestamp start && request.scheduledAt().isBefore(start.toInstant())) {
-            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,"MATCH_SCHEDULE_BEFORE_START","场次时间不能早于赛事开始时间");
-        }
-        // The SQL expression must stay equivalent to TableBoardService.normalize:
-        // both collapse every whitespace run and lowercase, so two spellings of one
-        // table cannot be booked at the same time while appearing as one on the board.
-        String normalizedTable = TableBoardService.normalize(request.tableNumber());
-        if (Boolean.TRUE.equals(jdbc.queryForObject("""
-            select exists(select 1 from matches where competition_id=? and id<>? and scheduled_at=?
-              and regexp_replace(lower(table_number), '[[:space:]]+', '', 'g')=?
-              and status<>'COMPLETED')
-            """, Boolean.class, c.get("id"), id, Timestamp.from(request.scheduledAt()), normalizedTable))) {
-            throw new BusinessException(HttpStatus.CONFLICT,"MATCH_TABLE_TAKEN","该时刻同一球台已有其他场次");
-        }
-        int updated = jdbc.update("""
-            update matches set scheduled_at=?,table_number=?,version=version+1,updated_at=now()
-            where id=? and status='READY' and version=?
-            """, Timestamp.from(request.scheduledAt()), request.tableNumber().strip(), id, request.version());
-        if (updated != 1) throw conflict();
-        return ApiResponse.ok(null);
-    }
-
     @Transactional
     @PutMapping("/admin/matches/{id}/score")
     ApiResponse<Void> score(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID id,
                             @Valid @RequestBody ScoreRequest request) {
         auth.require(principal.userId(), Permission.MATCH_SCORE_EDIT);
-        requireRunning(id);
+        return recordScore(principal.userId(), id, request, false);
+    }
+
+    @Transactional
+    @PutMapping("/matches/{id}/score")
+    ApiResponse<Void> reportScore(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID id,
+                                  @Valid @RequestBody ReportRequest request) {
+        return recordScore(principal.userId(), id,
+            new ScoreRequest(request.version(), request.games(), request.aGames(), request.bGames()), true);
+    }
+
+    private ApiResponse<Void> recordScore(UUID operator, UUID id, ScoreRequest request, boolean participantOnly) {
+        String competitionStatus = lockCompetitionStatus(id);
         var rows = jdbc.queryForList(
             "select player_a_user_id,player_b_user_id,best_of,status,version from matches where id=?", id);
         if (rows.isEmpty()) throw missing();
         var match = rows.getFirst();
-        if (((Number) match.get("version")).longValue() != request.version()) throw conflict();
-        if (!"PLAYING".equals(match.get("status"))
-            || match.get("player_a_user_id") == null || match.get("player_b_user_id") == null) throw state();
-
-        List<ScoreValidator.Game> games = request.games().stream()
-            .map(game -> new ScoreValidator.Game(game.a(), game.b())).toList();
-        int winningSlot;
-        try {
-            winningSlot = ScoreValidator.matchWinner(((Number) match.get("best_of")).intValue(), games);
-        } catch (IllegalArgumentException exception) {
-            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "MATCH_INVALID_SCORE", "比分不合法");
+        UUID a = (UUID) match.get("player_a_user_id"), b = (UUID) match.get("player_b_user_id");
+        if (participantOnly && !operator.equals(a) && !operator.equals(b)) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "MATCH_NOT_PARTICIPANT", "只有本场参赛者可以提交比分");
         }
-        UUID winner = (UUID) match.get(winningSlot == 0 ? "player_a_user_id" : "player_b_user_id");
-        UUID loser = (UUID) match.get(winningSlot == 0 ? "player_b_user_id" : "player_a_user_id");
+        if (((Number) match.get("version")).longValue() != request.version()) throw conflict();
+        if (!"RUNNING".equals(competitionStatus) || a == null || b == null || !List.of("READY", "PLAYING").contains(match.get("status"))) throw state();
+
+        var games = gameScores(request.games());
+        var result = validateResult(((Number) match.get("best_of")).intValue(), request.aGames(), request.bGames(), games);
+        UUID winner = result.winningSlot() == 0 ? a : b;
+        UUID loser = winner.equals(a) ? b : a;
         int changed = jdbc.update("""
             update matches m set status='COMPLETED',result_type='NORMAL',winner_user_id=?,loser_user_id=?,
-                player_a_games=?,player_b_games=?,completed_at=?,rating_eligible=true,version=version+1
-            where m.id=? and m.version=? and m.status='PLAYING'
-            """, winner, loser,
-            (int) games.stream().filter(game -> ScoreValidator.winner(game) == 0).count(),
-            (int) games.stream().filter(game -> ScoreValidator.winner(game) == 1).count(),
-            Timestamp.from(Instant.now()), id, request.version());
+                player_a_games=?,player_b_games=?,completed_at=now(),rating_eligible=true,version=version+1,updated_at=now()
+            where m.id=? and m.version=? and m.status in ('READY','PLAYING')
+            """, winner, loser, result.a(), result.b(), id, request.version());
         if (changed != 1) throw conflict();
 
-        saveGames(id, games, (UUID) match.get("player_a_user_id"), (UUID) match.get("player_b_user_id"));
+        saveGames(id, games, a, b);
         schedules.advance(id, winner);
+        if (participantOnly) jdbc.update("""
+            insert into audit_logs(id,operator_user_id,action,target_type,target_id,after_json)
+            values(?,?,'MATCH_SCORE_REPORTED','MATCH',?,jsonb_build_object('a',cast(? as int),'b',cast(? as int),'hasGameScores',cast(? as boolean)))
+            """, UUID.randomUUID(), operator, id, result.a(), result.b(), !games.isEmpty());
         return ApiResponse.ok(null);
     }
 
@@ -157,7 +143,7 @@ public class MatchController {
     ApiResponse<Void> correctScore(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable UUID id,
                                    @Valid @RequestBody CorrectionRequest request) {
         auth.require(principal.userId(), Permission.COMPETITION_FINALIZE);
-        requireRunning(id);
+        if (!List.of("RUNNING", "RESULT_CONFIRMING").contains(lockCompetitionStatus(id))) throw state();
         var rows = jdbc.queryForList("""
             select competition_id,group_id,status,result_type,best_of,version,player_a_user_id,player_b_user_id,
                    player_a_games,player_b_games,winner_user_id,next_match_id,winner_to_slot
@@ -167,17 +153,15 @@ public class MatchController {
         var match = rows.getFirst();
         if (((Number) match.get("version")).longValue() != request.version()) throw conflict();
         if (!"COMPLETED".equals(match.get("status")) || !"NORMAL".equals(match.get("result_type"))) throw state();
-        var games = request.games().stream().map(g -> new ScoreValidator.Game(g.a(), g.b())).toList();
+        var games = gameScores(request.games());
         UUID a = (UUID) match.get("player_a_user_id"), b = (UUID) match.get("player_b_user_id");
         if (a == null || b == null || match.get("winner_user_id") == null) throw state();
         if (match.get("group_id") instanceof UUID group && Boolean.TRUE.equals(jdbc.queryForObject(
             "select exists(select 1 from competition_group_tie_decisions where group_id=?)", Boolean.class, group))) {
             throw new BusinessException(HttpStatus.CONFLICT,"MATCH_CORRECTION_GROUP_DECIDED","小组已完成人工裁定，不能直接变更比分");
         }
-        int winningSlot;
-        try { winningSlot = ScoreValidator.matchWinner(((Number) match.get("best_of")).intValue(), games); }
-        catch (IllegalArgumentException ex) { throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,"MATCH_INVALID_SCORE","比分不合法"); }
-        UUID before = (UUID) match.get("winner_user_id"), winner = winningSlot == 0 ? a : b, loser = winningSlot == 0 ? b : a;
+        var result = validateResult(((Number) match.get("best_of")).intValue(), request.aGames(), request.bGames(), games);
+        UUID before = (UUID) match.get("winner_user_id"), winner = result.winningSlot() == 0 ? a : b, loser = winner.equals(a) ? b : a;
         UUID next = (UUID) match.get("next_match_id");
         if (next != null && !Objects.equals(before, winner)) {
             String slot = switch (String.valueOf(match.get("winner_to_slot"))) {
@@ -189,8 +173,7 @@ public class MatchController {
                 winner, next, match.get("competition_id"), before);
             if (changed != 1) throw new BusinessException(HttpStatus.CONFLICT,"MATCH_CORRECTION_DOWNSTREAM_STARTED","晋级后的场次已开始或已锁定，不能直接更换晋级选手");
         }
-        int aWins = (int) games.stream().filter(g -> ScoreValidator.winner(g) == 0).count();
-        int bWins = games.size() - aWins;
+        int aWins = result.a(), bWins = result.b();
         jdbc.update("""
             insert into audit_logs(id,operator_user_id,action,target_type,target_id,before_json,after_json,reason)
             select ?,?,'MATCH_SCORE_CORRECTED','MATCH',m.id,
@@ -221,16 +204,17 @@ public class MatchController {
         if (rows.isEmpty()) throw missing();
         var match = rows.getFirst();
         if (((Number) match.get("version")).longValue() != request.version()) throw conflict();
-        String expected = retired ? "PLAYING" : "READY";
+        String expected = (String) match.get("status");
         UUID a = (UUID) match.get("player_a_user_id"), b = (UUID) match.get("player_b_user_id");
-        if (!expected.equals(match.get("status")) || a == null || b == null) throw state();
+        boolean validState = retired ? "PLAYING".equals(expected) || "READY".equals(expected) && Boolean.TRUE.equals(request.startedOnCourt())
+            : "READY".equals(expected);
+        if (!validState || a == null || b == null) throw state();
         UUID loser = request.loserUserId();
         if (!loser.equals(a) && !loser.equals(b)) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "MATCH_INVALID_PARTICIPANT", "请选择本场比赛的选手");
         }
         UUID winner = loser.equals(a) ? b : a;
-        var games = request.games() == null ? List.<ScoreValidator.Game>of() : request.games().stream()
-            .map(game -> new ScoreValidator.Game(game.a(), game.b())).toList();
+        var games = gameScores(request.games());
         int[] wins = {0, 0};
         int target = ((Number) match.get("best_of")).intValue() / 2 + 1;
         try {
@@ -260,12 +244,17 @@ public class MatchController {
     }
 
     private void requireRunning(UUID match) {
+        if (!"RUNNING".equals(lockCompetitionStatus(match))) throw state();
+    }
+
+    private String lockCompetitionStatus(UUID match) {
+        // Match updates, automatic state transition and final settlement use the same lock order.
         var competitions = jdbc.queryForList("""
             select c.status from competitions c join matches m on m.competition_id=c.id
-            where m.id=? for share of c
+            where m.id=? for update of c
             """, match);
         if (competitions.isEmpty()) throw missing();
-        if (!"RUNNING".equals(competitions.getFirst().get("status"))) throw state();
+        return (String) competitions.getFirst().get("status");
     }
 
     private void saveGames(UUID id, List<ScoreValidator.Game> games, UUID a, UUID b) {
@@ -292,11 +281,39 @@ public class MatchController {
         return new BusinessException(HttpStatus.CONFLICT, "MATCH_INVALID_STATE", "场次状态不允许该操作");
     }
 
-    public record ScoreRequest(long version, @NotEmpty List<Game> games) {}
-    public record MatchSchedule(@NotNull @PositiveOrZero Long version, @NotNull Instant scheduledAt, @NotBlank @Size(max=30) String tableNumber) {}
+    private static List<ScoreValidator.Game> gameScores(List<Game> games) {
+        return games == null ? List.of() : games.stream().map(g -> new ScoreValidator.Game(g.a(), g.b())).toList();
+    }
+
+    private static ScoreValidator.Result validateResult(int bestOf, Integer a, Integer b, List<ScoreValidator.Game> games) {
+        try { return ScoreValidator.result(bestOf, a, b, games); }
+        catch (IllegalArgumentException ex) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "MATCH_INVALID_SCORE", "比分不合法：请核对逐局比分是否为终局比分，以及是否与大比分一致");
+        }
+    }
+
+    public record ScoreRequest(@NotNull @PositiveOrZero Long version, @Valid @Size(max=7) List<@NotNull Game> games,
+        @PositiveOrZero Integer aGames, @PositiveOrZero Integer bGames) {
+        public ScoreRequest(long version, List<Game> games) { this(version, games, null, null); }
+    }
+    public record ReportRequest(@NotNull @PositiveOrZero Long version, @NotNull @PositiveOrZero Integer aGames,
+        @NotNull @PositiveOrZero Integer bGames, @Valid @Size(max=7) List<@NotNull Game> games) {}
     public record CorrectionRequest(@NotNull @PositiveOrZero Long version,
-        @NotEmpty @Size(max=7) List<@NotNull Game> games, @NotBlank @Size(max=500) String reason) {}
+        @Valid @Size(max=7) List<@NotNull Game> games, @NotBlank @Size(max=500) String reason,
+        @PositiveOrZero Integer aGames, @PositiveOrZero Integer bGames) {}
     public record SpecialResult(@NotNull @PositiveOrZero Long version, @NotNull UUID loserUserId,
-        @NotBlank @Size(max=500) String reason, Boolean ratingEligible, @Size(max=7) List<@NotNull Game> games) {}
-    public record Game(int a, int b) {}
+        @NotBlank @Size(max=500) String reason, Boolean ratingEligible, @Valid @Size(max=7) List<@NotNull Game> games,
+        Boolean startedOnCourt) {}
+    public record Game(@NotNull @PositiveOrZero @JsonDeserialize(using = GamePointDeserializer.class) Integer a,
+                       @NotNull @PositiveOrZero @JsonDeserialize(using = GamePointDeserializer.class) Integer b) {}
+
+    public static final class GamePointDeserializer extends JsonDeserializer<Integer> {
+        @Override
+        public Integer deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            if (!parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {
+                return context.reportInputMismatch(Integer.class, "Game points must be integers");
+            }
+            return parser.getIntValue();
+        }
+    }
 }

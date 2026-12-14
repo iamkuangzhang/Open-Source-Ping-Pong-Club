@@ -49,9 +49,11 @@ Refresh Token：30 天
 
 - GET `/users/me`
 - PUT `/users/me`
+- POST `/users/me/with-avatar`（登录后以 multipart 同时上传头像并保存资料：`file`、`nickname`；可附 `realName`、`college`、`major`、`grade`、`bio`。支持不超过 3 MB 的 JPG、PNG 和 WebP。选择图片但尚未保存不会改变公开头像。）
+- GET `/public/avatars/{id}`（仅返回被当前公开个人资料引用的头像图片）
 - GET `/users/{userId}/public`
 - GET `/users/me/activity/{section}?page=1`（本人记录；`competitions` 报名、`play` 发起或加入的约球、`posts` 发布的约球/二手/论坛，每页 20 条）
-- GET `/users/me/activity/upcoming-matches?page=1`（登录后读取本人的待打场次，每页 20 条；赛事须处于待开赛或进行中，场次须尚未开赛且没有赛果。已排定时间的场次按开打时间升序，未排定的排在最后。返回场次与赛事标识、轮次、场次编号、对手公开昵称、时间和球台；未确定的值可为空。）
+- GET `/users/me/activity/upcoming-matches?page=1`（登录后读取本人的待完成场次，每页 20 条。返回赛事与场次、对手公开昵称及 `availability`：`CAN_REPORT`、`WAITING_EVENT`、`WAITING_OPPONENT`，按此顺序优先展示。没有逐场排期或球台字段。）
 
 公开资料不得返回手机号、微信号、QQ、完整学号等敏感信息。
 
@@ -108,30 +110,13 @@ Refresh Token：30 天
 - POST `/admin/competitions/{id}/close-registration`
 - POST `/admin/competitions/{id}/arrange`
 - GET `/admin/competitions/{id}/arrangement-preview?seed=&groupCount=&method=`（确认可携带预览返回的 `fingerprint`）
-- POST `/admin/competitions/{id}/start`
-- POST `/admin/competitions/{id}/enter-result-confirming`
+- POST `/admin/competitions/{id}/start`（管理人员手动开赛；已编排赛事到计划时间会自动开赛，无需调用）
+- POST `/admin/competitions/{id}/enter-result-confirming`（单淘汰决赛及其他必打场次完成后自动进入；小组赛保留此入口，已进入时重复调用不改变状态）
 - GET `/admin/competitions/{id}/result-preview`（只读：赛果与预计积分，不写入积分流水）
 - POST `/admin/competitions/{id}/finalize`
 - POST `/admin/competitions/{id}/cancel`（可附 `reason`；已报名球友接收站内通知）
 - PUT `/admin/competitions/{id}/groups/{groupId}/tie-break`（提交同一并列名次的全部 `orderedUserIds` 和 `reason`）
 - GET `/admin/competitions/{id}/exam-results`（已完成的考试赛；仅具备赛事管理权限的创建者或指导老师可下载 XLSX）
-- GET `/admin/competitions/{id}/table-board`（只读球台看板：按球台返回进行中与待打场次；具备赛事管理或比分录入权限可查）
-
-球台看板只读，返回结构：
-
-```json
-{
-  "competition_id": "…", "title": "…", "competition_status": "RUNNING",
-  "playing_count": 1, "ready_count": 3, "unscheduled_count": 2,
-  "tables": [{ "table_number": "1 号台", "playing": [ … ], "ready": [ … ] }],
-  "unscheduled": [ … ]
-}
-```
-
-- 只包含状态为 `READY`（待打）或 `PLAYING`（进行中）、且双方选手都已确定的场次；已完成场次不再出现。
-- 同一球台内进行中的场次排在前面，其余按 `scheduled_at` 升序（未填时间的排最后），再按轮次与场序兜底。
-- `table_number` 为空的场次归入 `unscheduled`，补上球台后自动归入对应球台；球台按数字前缀排序（`2 号台` 在 `10 号台` 之前）。
-- 接口不写入任何数据；开赛、录分、改期仍使用下面的单场比赛接口。
 
 
 ## 8. 比赛报名
@@ -149,15 +134,15 @@ Refresh Token：30 天
 
 ## 9. 单场比赛
 
-- GET `/matches/{id}`
-- POST `/admin/matches/{id}/start`
-- PUT `/admin/matches/{id}/score`
+- GET `/matches/{id}`（包括 `competition_status` 与赛事计划时间 `competition_start_time`）
+- POST `/admin/matches/{id}/start`（兼容显式标记在打，不是正常录分前置条件）
+- PUT `/matches/{id}/score`（仅本场两名选手；示例 `{"version":0,"aGames":4,"bGames":0}`。`aGames`、`bGames` 对应赛程 A、B；可附完整的 `games`，每局为 `{ "a": 11, "b": 5 }`。）
+- PUT `/admin/matches/{id}/score`（管理人员代录；兼容只给 `games` 推算大比分的旧请求）
 - POST `/admin/matches/{id}/walkover`
 - POST `/admin/matches/{id}/retirement`
-- PUT `/admin/matches/{id}/schedule`（提交 `version`，仅可调整尚未开赛场次）
-- PUT `/admin/matches/{id}/correct-score`（提交 `version`、`games`、`reason`；仅赛事进行中，且不能影响已经开始的后续场次；保留审计记录）
+- PUT `/admin/matches/{id}/correct-score`（提交 `version`、新比分与 `reason`；赛事进行中或待最终确认时可用。若更换胜者不得影响已经开打的后续场次；保留审计记录）
 
-未开赛弃权和开赛后退赛都提交 `version`、`loserUserId` 与 `reason`。退赛可附上已完成的 `games`，默认允许计入积分，可用 `ratingEligible: false` 明确排除。未开赛弃权不可填写局分且永不计积分。
+正常录分要求赛事进行中、双方已确定、场次尚未产生赛果；先提交成功者生效，淘汰赛胜者写入下一场。未开赛弃权和开赛后退赛都提交 `version`、`loserUserId` 与 `reason`。未在系统内标记开打时，管理人员登记退赛须明确提交 `startedOnCourt: true`；可附上已完成的 `games`，默认允许计入积分，可用 `ratingEligible: false` 明确排除。未开赛弃权不可填写局分且永不计积分。
 
 比分更新必须提交 `version`。
 
