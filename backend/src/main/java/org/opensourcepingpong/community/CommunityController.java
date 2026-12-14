@@ -185,7 +185,11 @@ public class CommunityController {
   }
 
   @DeleteMapping({"/play-posts/{id}/participants/me", "/meetups/{id}/participants/me"})
+  @Transactional
   ApiResponse<Void> leavePlayPost(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
+    var rows = jdbc.queryForList(
+        "select id from community_posts where id=? and post_type='MEETUP' and status<>'DELETED' for update", id);
+    if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "PLAY_POST_NOT_FOUND", "play post not found");
     jdbc.update("delete from meetup_participants where post_id=? and user_id=?", id, p.userId());
     return ApiResponse.ok(null);
   }

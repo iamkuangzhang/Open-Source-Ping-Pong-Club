@@ -147,7 +147,6 @@ export type Post = {
   title: string
   content: string
   status?: string
-  visibility?: string
   participant_count?: number
   max_participants?: number
   created_at?: string

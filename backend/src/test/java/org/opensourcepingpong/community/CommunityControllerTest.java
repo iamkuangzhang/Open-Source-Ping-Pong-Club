@@ -89,11 +89,26 @@ class CommunityControllerTest {
   @Test
   void leavingPlayPostReleasesCurrentUsersPlace() {
     UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(startsWith("select id from community_posts where id=?"), eq(post)))
+        .thenReturn(List.of(Map.of("id", post)));
     when(jdbc.update(startsWith("delete from meetup_participants"), eq(post), eq(user))).thenReturn(1);
 
     controller.leavePlayPost(principal, post);
 
     verify(jdbc).update(startsWith("delete from meetup_participants"), eq(post), eq(user));
+  }
+
+  @Test
+  void leavingNonMeetupPostIsRejectedBeforeDeletingParticipants() {
+    UUID post = UUID.randomUUID();
+    when(jdbc.queryForList(startsWith("select id from community_posts where id=?"), eq(post)))
+        .thenReturn(List.of());
+
+    var error = assertThrows(BusinessException.class, () -> controller.leavePlayPost(principal, post));
+
+    assertEquals("PLAY_POST_NOT_FOUND", error.code());
+    assertEquals(org.springframework.http.HttpStatus.NOT_FOUND, error.status());
+    verify(jdbc, never()).update(startsWith("delete from meetup_participants"), any(UUID.class), any(UUID.class));
   }
 
   @Test

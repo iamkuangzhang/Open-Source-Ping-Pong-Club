@@ -18,13 +18,25 @@ public class AuthService {
     public AuthService(UserRepository users,UserProfileRepository profiles,PasswordEncoder passwords,StringRedisTemplate redis,JwtService jwt,AuthProperties properties){this.users=users;this.profiles=profiles;this.passwords=passwords;this.redis=redis;this.jwt=jwt;this.properties=properties;}
     @Transactional public AuthDtos.TokenResponse register(AuthDtos.RegisterRequest request){String account=request.account().trim().toLowerCase(Locale.ROOT);if(users.existsByAccount(account))throw new BusinessException(HttpStatus.CONFLICT,"AUTH_ACCOUNT_EXISTS","账号已存在");User user=users.save(new User(account,passwords.encode(request.password())));profiles.save(new UserProfile(user.getId(),request.nickname().trim()));return tokens(user);}
     public AuthDtos.TokenResponse login(AuthDtos.LoginRequest request){User user=users.findByAccount(request.account().trim().toLowerCase(Locale.ROOT)).orElseThrow(()->invalid());if(!passwords.matches(request.password(),user.getPasswordHash()))throw invalid();if(user.getStatus()==UserStatus.DISABLED)throw new BusinessException(HttpStatus.UNAUTHORIZED,"AUTH_ACCOUNT_DISABLED","账号已禁用");return tokens(user);}
+    /**
+     * Rotates a refresh token. A missing, malformed or already-rotated cache entry
+     * is reported as an expired token; the entry is consumed before validation to
+     * preserve single-use semantics.
+     */
     public AuthDtos.TokenResponse refresh(String token) {
         String key=refreshKey(token);
         String value=redis.opsForValue().get(key);
         if(value==null)throw expired();
         redis.delete(key);
         String[] fields=value.split(":",2);
-        User user=users.findById(UUID.fromString(fields[0])).orElseThrow(AuthService::expired);
+        UUID userId;
+        try {
+            userId = UUID.fromString(fields[0]);
+        } catch (IllegalArgumentException malformed) {
+            // A corrupted cache entry is an invalid refresh token, never an internal error.
+            throw expired();
+        }
+        User user=users.findById(userId).orElseThrow(AuthService::expired);
         if(user.getStatus()!=UserStatus.NORMAL)throw new BusinessException(HttpStatus.UNAUTHORIZED,"AUTH_ACCOUNT_DISABLED","账号已禁用");
         if(!value.equals(refreshIdentity(user)))throw expired();
         return tokens(user);

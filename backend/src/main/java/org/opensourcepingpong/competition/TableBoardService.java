@@ -135,8 +135,8 @@ public class TableBoardService {
     return value == null ? "" : value.toString().strip();
   }
 
-  /** 「1号台」「1 号台」视为同一球台，与改期时 `lower(table_number)` 的占用口径保持一致。 */
-  private static String normalize(String table) {
+  /** 「1号台」「1 号台」视为同一球台；改期占用检查与看板必须共用这一口径。 */
+  public static String normalize(String table) {
     return table.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
   }
 
