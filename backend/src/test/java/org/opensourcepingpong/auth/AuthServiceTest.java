@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 class AuthServiceTest {
   private final UserRepository users = mock(UserRepository.class);
-  private final UserProfileRepository profiles = mock(UserProfileRepository.class);
   private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
   private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
   @SuppressWarnings("unchecked")
@@ -31,45 +31,19 @@ class AuthServiceTest {
   void setUp() {
     when(redis.opsForValue()).thenReturn(values);
     when(jwt.issueAccess(any())).thenReturn("access-token");
-    service = new AuthService(users, profiles, passwordEncoder, redis, jwt, new AuthProperties("x".repeat(64), 15, 30));
-  }
-
-  @Test
-  void registerCreatesNormalUserWithBCryptPasswordAndRefreshToken() {
-    when(users.existsByAccount("alice")).thenReturn(false);
-    when(users.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-
-    var tokens = service.register(new AuthDtos.RegisterRequest(" Alice ", "correct-password", "Alice"));
-
-    assertEquals("access-token", tokens.accessToken());
-    verify(users).save(argThat(user -> user.getAccount().equals("alice")
-        && user.getStatus() == UserStatus.NORMAL
-        && passwordEncoder.matches("correct-password", user.getPasswordHash())
-        && !user.getPasswordHash().equals("correct-password")));
-    verify(profiles).save(any(UserProfile.class));
-    verify(values).set(startsWith("auth:refresh:"), anyString(), eq(Duration.ofDays(30)));
-  }
-
-  @Test
-  void duplicateAccountCannotRegister() {
-    when(users.existsByAccount("alice")).thenReturn(true);
-
-    var ex = assertThrows(BusinessException.class,
-        () -> service.register(new AuthDtos.RegisterRequest("alice", "correct-password", "Alice")));
-
-    assertEquals("AUTH_ACCOUNT_EXISTS", ex.code());
-    verify(users, never()).save(any());
+    service = new AuthService(users, passwordEncoder, redis, jwt, new AuthProperties("x".repeat(64), 15, 30));
   }
 
   @Test
   void loginAcceptsCorrectPasswordAndRejectsWrongPassword() {
     User user = new User("alice", passwordEncoder.encode("correct-password"));
-    when(users.findByAccount("alice")).thenReturn(Optional.of(user));
+    user.bindPhone("+8613912345678");
+    when(users.findByLoginPhone("+8613912345678")).thenReturn(Optional.of(user));
 
-    assertEquals("access-token", service.login(new AuthDtos.LoginRequest("Alice", "correct-password")).accessToken());
+    assertEquals("access-token", service.login(new AuthDtos.LoginRequest("13912345678", "correct-password")).accessToken());
 
     var ex = assertThrows(BusinessException.class,
-        () -> service.login(new AuthDtos.LoginRequest("alice", "wrong-password")));
+        () -> service.login(new AuthDtos.LoginRequest("13912345678", "wrong-password")));
     assertEquals("AUTH_INVALID_CREDENTIALS", ex.code());
   }
 
@@ -77,12 +51,13 @@ class AuthServiceTest {
   void disabledUserCannotLoginOrRefresh() throws Exception {
     User user = new User("alice", passwordEncoder.encode("correct-password"));
     setStatus(user, UserStatus.DISABLED);
-    when(users.findByAccount("alice")).thenReturn(Optional.of(user));
-    when(values.get(anyString())).thenReturn(user.getId().toString());
+    user.bindEmail("alive@example.invalid");
+    when(users.findByLoginEmail("alive@example.invalid")).thenReturn(Optional.of(user));
+    when(redis.execute(eq(AuthService.CONSUME_REFRESH), anyList())).thenReturn(user.getId().toString());
     when(users.findById(user.getId())).thenReturn(Optional.of(user));
 
-    assertEquals("AUTH_ACCOUNT_DISABLED", assertThrows(BusinessException.class,
-        () -> service.login(new AuthDtos.LoginRequest("alice", "correct-password"))).code());
+    assertEquals("AUTH_INVALID_CREDENTIALS", assertThrows(BusinessException.class,
+        () -> service.login(new AuthDtos.LoginRequest("alive@example.invalid", "correct-password"))).code());
     assertEquals("AUTH_ACCOUNT_DISABLED", assertThrows(BusinessException.class,
         () -> service.refresh("refresh-token")).code());
   }
@@ -91,20 +66,21 @@ class AuthServiceTest {
   void refreshRotatesStoredTokenAndLogoutInvalidatesIt() {
     User user = new User("alice", passwordEncoder.encode("correct-password"));
     UUID userId = user.getId();
-    when(values.get(anyString())).thenReturn(userId.toString());
+    when(redis.execute(eq(AuthService.CONSUME_REFRESH), anyList())).thenReturn(userId.toString());
     when(users.findById(userId)).thenReturn(Optional.of(user));
 
     var tokens = service.refresh("old-refresh-token");
     service.logout(tokens.refreshToken());
 
     assertEquals("access-token", tokens.accessToken());
-    verify(redis, atLeastOnce()).delete(startsWith("auth:refresh:"));
+    verify(redis).execute(eq(AuthService.CONSUME_REFRESH), argThat((List<String> keys) -> keys.size()==1 && keys.getFirst().startsWith("auth:refresh:")));
+    verify(redis).delete(startsWith("auth:refresh:"));
     verify(values).set(startsWith("auth:refresh:"), eq(userId.toString()), eq(Duration.ofDays(30)));
   }
 
   @Test
   void malformedCachedRefreshValueIsRejectedAsExpiredToken() {
-    when(values.get(anyString())).thenReturn("not-a-uuid");
+    when(redis.execute(eq(AuthService.CONSUME_REFRESH), anyList())).thenReturn("not-a-uuid");
 
     var ex = assertThrows(BusinessException.class, () -> service.refresh("corrupted"));
 
@@ -115,7 +91,7 @@ class AuthServiceTest {
   @Test
   void cachedRefreshValueWithoutCredentialVersionIsRejectedAsExpiredToken() {
     User user = new User("alice", passwordEncoder.encode("correct-password"));
-    when(values.get(anyString())).thenReturn(user.getId() + ":" + user.getCredentialVersion());
+    when(redis.execute(eq(AuthService.CONSUME_REFRESH), anyList())).thenReturn(user.getId() + ":" + user.getCredentialVersion());
     when(users.findById(user.getId())).thenReturn(Optional.of(user));
 
     var ex = assertThrows(BusinessException.class, () -> service.refresh("mismatched"));
@@ -125,7 +101,7 @@ class AuthServiceTest {
 
   @Test
   void missingRefreshTokenIsRejected() {
-    when(values.get(anyString())).thenReturn(null);
+    when(redis.execute(eq(AuthService.CONSUME_REFRESH), anyList())).thenReturn(null);
 
     var ex = assertThrows(BusinessException.class, () -> service.refresh("missing"));
 

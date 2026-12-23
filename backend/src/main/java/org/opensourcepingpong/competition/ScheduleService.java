@@ -108,8 +108,10 @@ public class ScheduleService {
  private Map<UUID,Integer> activeRatings(UUID competition) {
    var result=new HashMap<UUID,Integer>();
    jdbc.query("""
-       select e.user_id,r.current_rating from competition_entries e join memberships m on m.user_id=e.user_id and m.status='ACTIVE'
-       join rating_accounts r on r.user_id=e.user_id where e.competition_id=? and e.status='APPROVED'
+       select e.user_id,r.current_rating from competition_entries e join competitions c on c.id=e.competition_id
+       join competition_active_members m on m.user_id=e.user_id and m.organization_id=c.organization_id
+       join rating_accounts r on r.user_id=e.user_id and r.organization_id=c.organization_id
+       where e.competition_id=? and e.status='APPROVED'
        """,rs->{result.put(rs.getObject("user_id",UUID.class),rs.getInt("current_rating"));},competition);
    return result;
  }

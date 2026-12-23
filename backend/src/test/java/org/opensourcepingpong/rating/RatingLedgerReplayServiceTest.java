@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class RatingLedgerReplayServiceTest {
@@ -23,7 +24,7 @@ class RatingLedgerReplayServiceTest {
   @Test
   void replaysInitialAndMatchLedgerToExpectedCurrentRating() {
     UUID first = UUID.randomUUID(), second = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(user))).thenReturn(List.of(
+    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(user), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(
         ledgerRow("INITIAL", null, null, 1400, 1400, null),
         ledgerRow("MATCH", first, "WIN", 8, 1408, 1400),
         ledgerRow("MATCH", second, "LOSS", -10, 1398, 1392)));
@@ -34,7 +35,7 @@ class RatingLedgerReplayServiceTest {
   @Test
   void replaysOpponentLedgerToExpectedCurrentRating() {
     UUID first = UUID.randomUUID(), second = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(opponent))).thenReturn(List.of(
+    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(opponent), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(
         ledgerRow("INITIAL", null, null, 1400, 1400, null),
         ledgerRow("MATCH", first, "LOSS", -8, 1392, 1400),
         ledgerRow("MATCH", second, "WIN", 10, 1402, 1408)));
@@ -45,7 +46,7 @@ class RatingLedgerReplayServiceTest {
   @Test
   void duplicateMatchLedgerRowsDoNotAffectReplayResult() {
     UUID first = UUID.randomUUID(), second = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(user))).thenReturn(List.of(
+    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(user), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(
         ledgerRow("INITIAL", null, null, 1400, 1400, null),
         ledgerRow("MATCH", first, "WIN", 8, 1408, 1400),
         ledgerRow("MATCH", first, "WIN", 8, 1408, 1400),
@@ -56,7 +57,7 @@ class RatingLedgerReplayServiceTest {
 
   @Test
   void userWithoutLedgerReplaysToDefaultInitialRating() {
-    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(user))).thenReturn(List.of());
+    when(jdbc.queryForList(startsWith("select l.id,l.source_type"), eq(user), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of());
 
     assertEquals(1400, service.rebuildRating(user));
   }

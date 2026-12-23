@@ -31,6 +31,6 @@ class UserAvatarController {
         var avatar = service.publicAvatar(id);
         if (avatar == null) return ResponseEntity.notFound().build();
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(avatar.mediaType()))
-            .header("X-Content-Type-Options", "nosniff").cacheControl(CacheControl.noCache()).body(avatar.content());
+            .header("X-Content-Type-Options", "nosniff").cacheControl(CacheControl.noStore()).body(avatar.content());
     }
 }

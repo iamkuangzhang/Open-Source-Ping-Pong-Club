@@ -25,8 +25,23 @@ public class CompetitionController {
       select c.id,c.title,c.competition_type,c.format,c.status,c.location,c.registration_start,c.registration_end,
              c.registration_scope,c.registration_requires_review,c.start_time,c.created_at,c.max_participants,c.best_of,
              (select count(*) from competition_entries e where e.competition_id=c.id and e.status in ('PENDING','APPROVED')) as participant_count
-      from competitions c where c.status<>'DRAFT' and not c.cancelled_from_draft order by c.created_at desc,c.id
-      """));}
+      from competitions c where c.organization_id=? and c.status<>'DRAFT' and not c.cancelled_from_draft order by c.created_at desc,c.id
+      """,OrganizationScope.current().id()));}
+  @GetMapping("/competitions/access")
+  ApiResponse<?> access(@AuthenticationPrincipal AuthPrincipal p) {
+    var scope = OrganizationScope.current();
+    var permissions = EnumSet.allOf(Permission.class);
+    permissions.removeIf(permission -> !auth.allows(p.userId(),permission));
+    if (scope.legacy()) return ApiResponse.ok(Map.of("membership",Map.of("status","ACTIVE"),"roles",
+        auth.roles(p.userId()),"permissions",permissions));
+    var identity = OrganizationMemberIdentity.find(jdbc,scope.id(),p.userId());
+    if (identity == null) throw new BusinessException(HttpStatus.FORBIDDEN,"ORGANIZATION_ACCESS_REQUIRED","当前组织身份已失效");
+    var membership = new LinkedHashMap<String,Object>();
+    membership.put("status","ACTIVE");
+    membership.put("memberNumber",identity.memberNumber());
+    membership.put("verifiedName",identity.verifiedName());
+    return ApiResponse.ok(Map.of("membership",membership,"roles",Set.of(identity.role()),"permissions",permissions));
+  }
   @GetMapping("/competitions/{id}") ApiResponse<?> detail(@PathVariable UUID id){var rows=jdbc.queryForList("""
       select c.*, (select count(*) from competition_entries e where e.competition_id=c.id and e.status in ('PENDING','APPROVED')) as participant_count
       from competitions c where c.id=? and c.status<>'DRAFT' and not c.cancelled_from_draft
@@ -36,13 +51,16 @@ public class CompetitionController {
     auth.require(p.userId(), Permission.COMPETITION_MANAGE);
     return ApiResponse.ok(jdbc.queryForList("""
         select id,title,competition_type,format,status,location,registration_end,start_time,best_of,max_participants
-        from competitions order by (status='DRAFT') desc, updated_at desc, id
-        """));
+        from competitions where organization_id=? order by (status='DRAFT') desc, updated_at desc, id
+        """,OrganizationScope.current().id()));
   }
   @GetMapping("/admin/competitions/{id}")
   ApiResponse<?> adminDetail(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
     auth.require(p.userId(), Permission.COMPETITION_MANAGE);
-    var rows = jdbc.queryForList("select * from competitions where id=?", id);
+    var rows = jdbc.queryForList("""
+        select c.*, (select count(*) from matches m where m.competition_id=c.id and m.status='COMPLETED') as completed_matches
+        from competitions c where c.id=?
+        """, id);
     if (rows.isEmpty()) throw missing();
     var data = new LinkedHashMap<>(rows.getFirst());
     data.put("can_export_exam", "EXAM".equals(data.get("competition_type")) && "FINISHED".equals(data.get("status"))
@@ -52,7 +70,13 @@ public class CompetitionController {
   @PostMapping("/admin/competitions") ApiResponse<Map<String,UUID>> create(@AuthenticationPrincipal AuthPrincipal p,@Valid @RequestBody Create r){
     auth.require(p.userId(),Permission.COMPETITION_CREATE); validate(r);
     UUID id=UUID.randomUUID();
-    jdbc.update("insert into competitions(id,title,description,competition_type,event_type,format,status,registration_scope,registration_requires_review,max_participants,best_of,location,registration_start,registration_end,start_time,creator_user_id) values(?,?,?,?,?,?,'DRAFT',?,?,?,?,?,?,?,?,?)", ps->{ps.setObject(1,id);ps.setString(2,r.title());if(r.description()==null)ps.setNull(3,Types.VARCHAR);else ps.setString(3,r.description());ps.setString(4,r.type().name());ps.setString(5,"SINGLES");ps.setString(6,r.format().name());ps.setString(7,r.scope());ps.setBoolean(8,r.review());ps.setInt(9,r.maxParticipants());ps.setInt(10,r.bestOf());ps.setString(11,r.location());ps.setTimestamp(12,Timestamp.from(r.registrationStart()));ps.setTimestamp(13,Timestamp.from(r.registrationEnd()));ps.setTimestamp(14,Timestamp.from(r.startTime()));ps.setObject(15,p.userId());});
+    jdbc.update("""
+        insert into competitions(id,organization_id,title,description,competition_type,event_type,format,status,
+          registration_scope,registration_requires_review,max_participants,best_of,location,registration_start,registration_end,start_time,creator_user_id)
+        values(?,?,?,?,?, 'SINGLES',?,'DRAFT',?,?,?,?,?,?,?,?,?)
+        """,id,OrganizationScope.current().id(),r.title(),r.description(),r.type().name(),r.format().name(),
+        registrationScope(r),r.review(),r.maxParticipants(),r.bestOf(),r.location(),Timestamp.from(r.registrationStart()),
+        Timestamp.from(r.registrationEnd()),Timestamp.from(r.startTime()),p.userId());
     return ApiResponse.ok(Map.of("id",id));
   }
   @Transactional @PostMapping("/admin/competitions/{id}/publish") ApiResponse<Void> publish(@AuthenticationPrincipal AuthPrincipal p,@PathVariable UUID id){transition(p.userId(),id,"publish");return ApiResponse.ok(null);}
@@ -94,11 +118,11 @@ public class CompetitionController {
         throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "COMPETITION_CAPACITY_BELOW_ENTRIES", "人数上限不能小于已占用名额");
       }
     }
-    if ("MEMBERS_ONLY".equals(r.scope()) && !"MEMBERS_ONLY".equals(current.get("registration_scope"))) {
+    if ("MEMBERS_ONLY".equals(registrationScope(r)) && !"MEMBERS_ONLY".equals(current.get("registration_scope"))) {
       Integer nonMembers = jdbc.queryForObject("""
           select count(*) from competition_entries e where e.competition_id=? and e.status in ('PENDING','APPROVED')
-          and not exists (select 1 from memberships m where m.user_id=e.user_id and m.status='ACTIVE')
-          """, Integer.class, id);
+          and not exists (select 1 from competition_active_members m where m.user_id=e.user_id and m.organization_id=?)
+          """, Integer.class, id, OrganizationScope.current().id());
       if (nonMembers != null && nonMembers > 0) {
         throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "COMPETITION_SCOPE_CHANGE_BLOCKED", "请先处理已有的非会员报名");
       }
@@ -106,7 +130,7 @@ public class CompetitionController {
     jdbc.update("""
         update competitions set title=?,description=?,competition_type=?,format=?,registration_scope=?,registration_requires_review=?,
           max_participants=?,best_of=?,location=?,registration_start=?,registration_end=?,start_time=?,updated_at=?,version=version+1 where id=?
-        """, r.title(), r.description(), r.type().name(), r.format().name(), r.scope(), r.review(), r.maxParticipants(),
+        """, r.title(), r.description(), r.type().name(), r.format().name(), registrationScope(r), r.review(), r.maxParticipants(),
         r.bestOf(), r.location(), Timestamp.from(r.registrationStart()), Timestamp.from(r.registrationEnd()),
         Timestamp.from(r.startTime()), Timestamp.from(Instant.now()), id);
     if (hasEntries && (!Objects.equals(r.location(), current.get("location"))
@@ -179,7 +203,8 @@ public class CompetitionController {
       throw new BusinessException(HttpStatus.CONFLICT, "COMPETITION_ALREADY_REGISTERED", "你已提交报名");
     }
     if ("MEMBERS_ONLY".equals(row.get("registration_scope"))) {
-      Integer active = jdbc.queryForObject("select count(*) from memberships where user_id=? and status='ACTIVE'", Integer.class, p.userId());
+      Integer active = jdbc.queryForObject("select count(*) from competition_active_members where user_id=? and organization_id=?",
+          Integer.class,p.userId(),OrganizationScope.current().id());
       if (active == null || active == 0) throw new BusinessException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "仅限有效正式成员报名");
     }
     boolean exam = "EXAM".equals(row.get("competition_type"));
@@ -242,14 +267,15 @@ public class CompetitionController {
   }
   private void notifyEntrant(UUID user, UUID competition, String title, String content) {
     jdbc.update("""
-        insert into notifications(id,user_id,notification_type,title,content,related_type,related_id)
-        values (?,?,'COMPETITION_UPDATE',?,?,'COMPETITION',?)
-        """, UUID.randomUUID(), user, title, content, competition);
+        insert into notifications(id,organization_id,user_id,notification_type,title,content,related_type,related_id)
+        values (?,?,?,'COMPETITION_UPDATE',?,?,'COMPETITION',?)
+        """, UUID.randomUUID(), OrganizationScope.current().id(), user, title, content, competition);
   }
   private static void requireRegistrationOpen(Map<String,Object> row){if(!"REGISTRATION".equals(row.get("status")))throw closedRegistration();Instant now=Instant.now();Instant start=instant(row.get("registration_start"));Instant end=instant(row.get("registration_end"));if((start!=null&&now.isBefore(start))||(end!=null&&!now.isBefore(end)))throw closedRegistration();}
   private static Instant instant(Object value){if(value==null)return null;if(value instanceof Instant instant)return instant;if(value instanceof Timestamp timestamp)return timestamp.toInstant();throw new IllegalArgumentException("unsupported time value");}
   private static BusinessException closedRegistration(){return new BusinessException(HttpStatus.CONFLICT,"COMPETITION_REGISTRATION_CLOSED","registration is closed");}
   private static BusinessException missing(){return new BusinessException(HttpStatus.NOT_FOUND,"COMPETITION_NOT_FOUND","competition not found");}
+  private static String registrationScope(Create r) { return OrganizationScope.current().legacy() ? r.scope() : "MEMBERS_ONLY"; }
   private static void validate(Create r){if(r.type()==null||r.format()==null||!(r.bestOf()==3||r.bestOf()==5||r.bestOf()==7)||r.registrationStart()==null||r.registrationEnd()==null||r.startTime()==null||r.scope()==null||!Set.of("PUBLIC","MEMBERS_ONLY").contains(r.scope())||!r.registrationStart().isBefore(r.registrationEnd())||r.registrationEnd().isAfter(r.startTime())||(r.format()==CompetitionFormat.SINGLE_ELIMINATION&&r.maxParticipants()>64))throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,"VALIDATION_ERROR","invalid competition parameters");}
   public record Create(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=120) String title,String description,CompetitionType type,CompetitionFormat format,@jakarta.validation.constraints.NotBlank String scope,boolean review,@jakarta.validation.constraints.Min(2) int maxParticipants,int bestOf,@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=200) String location,Instant registrationStart,Instant registrationEnd,Instant startTime, @jakarta.validation.constraints.PositiveOrZero Long version){}
 }

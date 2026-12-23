@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -6,14 +9,14 @@ import AppIcon from '../../components/AppIcon.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
-import { api, mediaUrl } from '../../services/api'
+import { api } from '../../services/api'
+import MarketPhoto from '../../components/MarketPhoto.vue'
 import { adminError } from '../../services/memberAdmin'
 import { useAppStore, type Post } from '../../stores/app'
 import { back, go, signInFor } from '../../utils/ui'
 
 const store = useAppStore()
 const item = ref<Post | null>(null)
-const imageFailed = ref(false)
 const postId = ref('')
 const loading = ref(true)
 const failed = ref(false)
@@ -27,7 +30,6 @@ async function load(id: string) {
   loading.value = true
   failed.value = false
   item.value = null
-  imageFailed.value = false
   try {
     item.value = await api.get<Post>(`/market-posts/${id}`)
   } catch {
@@ -82,7 +84,7 @@ async function manage(action: 'sold' | 'remove' | 'relist') {
 </script>
 
 <template>
-  <view class="app-shell no-tabs market-detail">
+  <view v-if="legacyReady" class="app-shell no-tabs market-detail">
     <AppHeader title="二手详情" backable :action="canEdit && !busy ? '编辑信息' : undefined"
       @action="go('/pages/community/market-create', { id: postId })" />
     <LoadingState v-if="loading" text="正在加载商品" />
@@ -93,9 +95,8 @@ async function manage(action: 'sold' | 'remove' | 'relist') {
       @retry="load(postId)"
     />
     <template v-else-if="item">
-      <view :class="['product-image', { 'no-image': !item.image_url || imageFailed }]">
-        <image v-if="item.image_url && !imageFailed" :src="mediaUrl(item.image_url)" mode="aspectFit" @error="imageFailed = true" />
-        <view v-else class="image-placeholder"><AppIcon name="market" size="lg" muted /><text class="caption">暂无器材照片</text></view>
+      <view :class="['product-image', { 'no-image': !item.image_url }]">
+        <MarketPhoto :source="item.image_url" fit="aspectFit" />
       </view>
       <view class="product-title"><view class="product-copy"><text class="page-title">{{ item.title }}</text><text class="price">{{ price(item.price) }}</text></view><StatusBadge :status="item.status" :label="saleStatus" /></view>
       <view class="section"><text class="section-title">物品说明</text><text class="body-copy">{{ item.content }}</text></view>
@@ -118,6 +119,7 @@ async function manage(action: 'sold' | 'remove' | 'relist') {
       </view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

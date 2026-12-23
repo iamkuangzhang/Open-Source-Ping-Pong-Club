@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { mediaUrl } from '../services/api'
+import { useScopedMedia } from '../services/scopedMedia'
 
 const props = withDefaults(defineProps<{ name?: string; src?: string; size?: 'sm' | 'md' | 'lg'; placeholder?: boolean }>(), { name: '球友', size: 'md', placeholder: false })
 const imageFailed = ref(false)
-const resolvedSrc = computed(() => !imageFailed.value && mediaUrl(props.src?.trim()) || '/static/avatar/default-avatar-256.png')
-const isDefault = computed(() => !props.src?.trim() || imageFailed.value)
+const url = useScopedMedia(() => props.src?.trim())
+const resolvedSrc = computed(() => !imageFailed.value && url.value || '/static/avatar/default-avatar-256.png')
+const isDefault = computed(() => !url.value || imageFailed.value)
 
-watch(() => props.src, () => { imageFailed.value = false })
+watch(url, () => { imageFailed.value = false })
 </script>
 
 <template>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { currentOrganization, useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
@@ -31,6 +34,7 @@ watch(() => [form.registrationBeginDate, form.registrationBeginTime, form.regist
 const types = [['RATED','积分赛'],['DAILY','日常赛'],['EXAM','考试']]
 const formats = [['SINGLE_ELIMINATION','单淘汰'],['ROUND_ROBIN','小组循环']]
 const scopes = [['PUBLIC','公开报名'],['MEMBERS_ONLY','仅正式成员']]
+const legacy = computed(() => currentOrganization.value?.legacy === true)
 
 async function load() {
   store.initApi()
@@ -78,7 +82,7 @@ async function submit() {
     timeError.value = { field: 'start', message: '比赛开始时间不能早于报名截止时间。' }
     return
   }
-  const payload = { title:form.title.trim(), description:form.description, type:form.type, format:form.format, scope:form.scope,
+  const payload = { title:form.title.trim(), description:form.description, type:form.type, format:form.format, scope:legacy.value ? form.scope : 'MEMBERS_ONLY',
     review:form.review, maxParticipants:Number(form.maxParticipants), bestOf:Number(form.bestOf), location:form.location.trim(),
     registrationStart:registrationStart.toISOString(), registrationEnd:registrationEnd.toISOString(), startTime:startTime.toISOString() }
   try {
@@ -107,7 +111,7 @@ async function reloadLatest() {
   if (confirm) await load()
 }
 </script>
-<template><view class="app-shell no-tabs form-page"><AppHeader :title="editing?'编辑比赛':'创建比赛'" backable/><LoadingState v-if="loading" text="正在读取赛事草稿" /><ErrorState v-else-if="loadError" title="无法打开赛事" :description="loadError" @retry="load" /><template v-else><view class="field"><text class="field-label">比赛名称</text><input v-model="form.title" class="input" placeholder-class="form-placeholder" placeholder="例如：2026 秋季积分赛"/></view><view class="field"><text class="field-label">比赛性质</text>
+<template><view v-if="legacyReady" class="app-shell no-tabs form-page"><AppHeader :title="editing?'编辑比赛':'创建比赛'" backable/><LoadingState v-if="loading" text="正在读取赛事草稿" /><ErrorState v-else-if="loadError" title="无法打开赛事" :description="loadError" @retry="load" /><template v-else><view class="field"><text class="field-label">比赛名称</text><input v-model="form.title" aria-label="比赛名称" class="input" placeholder-class="form-placeholder" placeholder="例如：2026 秋季积分赛"/></view><view class="field"><text class="field-label">比赛性质</text>
   <view class="segment" role="group" aria-label="比赛性质">
     <AppSegmentOption v-for="item in types" :key="item[0]" :label="item[1]"
       :active="form.type === item[0]" @select="form.type = item[0]" />
@@ -118,11 +122,12 @@ async function reloadLatest() {
       :active="form.format === item[0]" @select="form.format = item[0]" />
   </view>
 </view><view class="grid-two"><view class="field"><text class="field-label">报名范围</text>
-  <view class="segment" role="group" aria-label="报名范围">
+  <view v-if="legacy" class="segment" role="group" aria-label="报名范围">
     <AppSegmentOption v-for="option in scopes" :key="option[0]" :label="option[1]"
       :active="form.scope === option[0]" @select="form.scope = option[0]" />
   </view>
-</view><view class="field"><text class="field-label">需要审核报名</text><switch :checked="form.review" color="#173f35" @change="form.review=$event.detail.value" /></view><view class="field"><text class="field-label">人数上限</text><input v-model.number="form.maxParticipants" class="input" type="number" placeholder-class="form-placeholder" placeholder="例如：16" /></view><view class="field"><text class="field-label">局制</text><picker :range="[3,5,7]" @change="form.bestOf=[3,5,7][Number($event.detail.value)]"><view class="select-field">{{ form.bestOf }} 局</view></picker></view></view><view class="field"><text class="field-label">地点</text><input v-model="form.location" class="input" placeholder-class="form-placeholder" placeholder="例如：体育馆三楼"/></view>
+  <text v-else class="row-meta">仅本组织成员</text>
+</view><view class="field"><text class="field-label">需要审核报名</text><switch :checked="form.review" color="#173f35" @change="form.review=$event.detail.value" /></view><view class="field"><text class="field-label">人数上限</text><input v-model.number="form.maxParticipants" class="input" type="number" placeholder-class="form-placeholder" placeholder="例如：16" /></view><view class="field"><text class="field-label">局制</text><picker :range="[3,5,7]" @change="form.bestOf=[3,5,7][Number($event.detail.value)]"><view class="select-field">{{ form.bestOf }} 局</view></picker></view></view><view class="field"><text class="field-label">地点</text><input v-model="form.location" aria-label="地点" class="input" placeholder-class="form-placeholder" placeholder="例如：体育馆三楼"/></view>
   <BeijingDateTimeField class="field" label="报名开始" v-model:date="form.registrationBeginDate" v-model:time="form.registrationBeginTime"
     :disabled="store.loading" />
 
@@ -131,5 +136,6 @@ async function reloadLatest() {
 
   <BeijingDateTimeField class="field" label="比赛开始" v-model:date="form.startDate" v-model:time="form.startTime"
     :disabled="store.loading" :error="timeError?.field === 'start' ? timeError.message : undefined" />
-<view class="field"><text class="field-label">比赛说明</text><textarea v-model="form.description" class="textarea" placeholder-class="form-placeholder" placeholder="赛程安排、注意事项等"/></view><ErrorState v-if="versionConflict" title="赛事已被更新" description="本次填写尚未保存，重读前可先记下内容。" retry="读取最新" @retry="reloadLatest" /><view v-else-if="store.error" class="notice notice-error">{{ store.error }}</view><BottomAction><button class="btn btn-primary btn-block" :disabled="store.loading || versionConflict" @click="submit">{{ store.loading?'保存中…':editing?'保存修改':'保存草稿' }}</button></BottomAction></template></view></template>
+<view class="field"><text class="field-label">比赛说明</text><textarea v-model="form.description" class="textarea" placeholder-class="form-placeholder" placeholder="赛程安排、注意事项等"/></view><ErrorState v-if="versionConflict" title="赛事已被更新" description="本次填写尚未保存，重读前可先记下内容。" retry="读取最新" @retry="reloadLatest" /><view v-else-if="store.error" class="notice notice-error">{{ store.error }}</view><BottomAction><button class="btn btn-primary btn-block" :disabled="store.loading || versionConflict" @click="submit">{{ store.loading?'保存中…':editing?'保存修改':'保存草稿' }}</button></BottomAction></template></view>  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
+</template>
 <style scoped>.form-page{padding-bottom:6rem}.field{margin-top:1rem}.grid-two .field{min-width:0}</style>

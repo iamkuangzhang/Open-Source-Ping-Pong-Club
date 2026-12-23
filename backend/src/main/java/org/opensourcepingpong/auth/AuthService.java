@@ -7,6 +7,7 @@ import java.util.*;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.user.domain.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -14,20 +15,33 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
-    private final UserRepository users; private final UserProfileRepository profiles; private final PasswordEncoder passwords; private final StringRedisTemplate redis; private final JwtService jwt; private final AuthProperties properties;
-    public AuthService(UserRepository users,UserProfileRepository profiles,PasswordEncoder passwords,StringRedisTemplate redis,JwtService jwt,AuthProperties properties){this.users=users;this.profiles=profiles;this.passwords=passwords;this.redis=redis;this.jwt=jwt;this.properties=properties;}
-    @Transactional public AuthDtos.TokenResponse register(AuthDtos.RegisterRequest request){String account=request.account().trim().toLowerCase(Locale.ROOT);if(users.existsByAccount(account))throw new BusinessException(HttpStatus.CONFLICT,"AUTH_ACCOUNT_EXISTS","账号已存在");User user=users.save(new User(account,passwords.encode(request.password())));profiles.save(new UserProfile(user.getId(),request.nickname().trim()));return tokens(user);}
-    public AuthDtos.TokenResponse login(AuthDtos.LoginRequest request){User user=users.findByAccount(request.account().trim().toLowerCase(Locale.ROOT)).orElseThrow(()->invalid());if(!passwords.matches(request.password(),user.getPasswordHash()))throw invalid();if(user.getStatus()==UserStatus.DISABLED)throw new BusinessException(HttpStatus.UNAUTHORIZED,"AUTH_ACCOUNT_DISABLED","账号已禁用");return tokens(user);}
+    // Redis 5 remains supported locally. Read and consume within one Redis command.
+    static final DefaultRedisScript<String> CONSUME_REFRESH = new DefaultRedisScript<>("""
+        local value = redis.call('GET', KEYS[1])
+        if value then redis.call('DEL', KEYS[1]) end
+        return value
+        """, String.class);
+    private final UserRepository users; private final PasswordEncoder passwords; private final StringRedisTemplate redis; private final JwtService jwt; private final AuthProperties properties;
+    public AuthService(UserRepository users,PasswordEncoder passwords,StringRedisTemplate redis,JwtService jwt,AuthProperties properties){this.users=users;this.passwords=passwords;this.redis=redis;this.jwt=jwt;this.properties=properties;}
+    public AuthDtos.TokenResponse login(AuthDtos.LoginRequest request) {
+        String entered = request.identifier();
+        if (entered==null || entered.isBlank() || request.password().getBytes(StandardCharsets.UTF_8).length>72) throw invalid();
+        String address;
+        try { address = ContactCodes.address(entered); } catch (BusinessException invalidAddress) { throw invalid(); }
+        Optional<User> match = address.contains("@") ? users.findByLoginEmail(address) : users.findByLoginPhone(address);
+        User user = match.orElseThrow(AuthService::invalid);
+        if (!passwords.matches(request.password(),user.getPasswordHash())) throw invalid();
+        if (user.getStatus()!=UserStatus.NORMAL) throw invalid();
+        return tokens(user);
+    }
     /**
      * Rotates a refresh token. A missing, malformed or already-rotated cache entry
      * is reported as an expired token; the entry is consumed before validation to
      * preserve single-use semantics.
      */
     public AuthDtos.TokenResponse refresh(String token) {
-        String key=refreshKey(token);
-        String value=redis.opsForValue().get(key);
+        String value=redis.execute(CONSUME_REFRESH,List.of(refreshKey(token)));
         if(value==null)throw expired();
-        redis.delete(key);
         String[] fields=value.split(":",2);
         UUID userId;
         try {
@@ -55,8 +69,8 @@ public class AuthService {
         return user.getCredentialVersion()==0?user.getId().toString():user.getId()+":"+user.getCredentialVersion();
     }
     public void logout(String token){redis.delete(refreshKey(token));}
-    private AuthDtos.TokenResponse tokens(User user){String refresh=randomToken();redis.opsForValue().set(refreshKey(refresh),refreshIdentity(user),Duration.ofDays(properties.refreshTtlDays()));return new AuthDtos.TokenResponse(jwt.issueAccess(new AuthPrincipal(user.getId(),user.getAccount(),user.getCredentialVersion())),refresh,properties.accessTtlMinutes()*60);}
-    private static BusinessException invalid(){return new BusinessException(HttpStatus.UNAUTHORIZED,"AUTH_INVALID_CREDENTIALS","账号或密码错误");}
+    AuthDtos.TokenResponse tokens(User user){String refresh=randomToken();redis.opsForValue().set(refreshKey(refresh),refreshIdentity(user),Duration.ofDays(properties.refreshTtlDays()));return new AuthDtos.TokenResponse(jwt.issueAccess(new AuthPrincipal(user.getId(),user.getAccount(),user.getCredentialVersion())),refresh,properties.accessTtlMinutes()*60);}
+    private static BusinessException invalid(){return new BusinessException(HttpStatus.UNAUTHORIZED,"AUTH_INVALID_CREDENTIALS","登录信息或密码不正确");}
     private static String randomToken(){byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);}
     private static String refreshKey(String token){try{return "auth:refresh:"+Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));}catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}}
 }

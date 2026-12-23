@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -66,7 +69,7 @@ async function advance() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs results-page">
+  <view v-if="legacyReady" class="app-shell no-tabs results-page">
     <AppHeader :title="isRated ? '核对积分' : '核对赛事结果'" backable />
     <LoadingState v-if="loading" text="正在读取赛果和积分预览" />
     <ErrorState v-else-if="error" title="无法查看核对清单" :description="error" @retry="load" />
@@ -118,6 +121,7 @@ async function advance() {
       </BottomAction>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

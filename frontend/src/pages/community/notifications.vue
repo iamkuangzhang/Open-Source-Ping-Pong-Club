@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { computed, onMounted, ref } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -25,7 +28,7 @@ function relatedPath(item: AppNotification) {
 onMounted(async () => {
   store.success = ''
   store.error = ''
-  await store.bootstrap()
+  await store.loadPrivate()
 })
 
 async function markRead(item: AppNotification) {
@@ -60,7 +63,7 @@ async function retry() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader
       title="通知中心"
       :subtitle="subtitle"
@@ -118,6 +121,7 @@ async function retry() {
 
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

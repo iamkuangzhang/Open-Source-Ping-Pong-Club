@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { onMounted, reactive, ref } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
 import BottomAction from '../../components/BottomAction.vue'
@@ -18,7 +21,7 @@ const choosingPhoto = ref(false)
 const currentAvatar = ref('')
 const photoPath = ref('')
 const photoError = ref('')
-const form = reactive({ nickname: '', realName: '', college: '', major: '', grade: '', bio: '' })
+const form = reactive({ nickname: '', bio: '' })
 
 function syncFieldOnBlur(field: keyof typeof form, event: { detail?: { value?: string } }) {
   // uni-app H5 throttles input updates; blur carries the latest value before save.
@@ -97,7 +100,7 @@ async function submit() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs edit-page">
+  <view v-if="legacyReady" class="app-shell no-tabs edit-page">
     <AppHeader title="编辑资料" backable />
     <EmptyState v-if="!store.signedIn" title="请先登录" action="去登录" @action="signInFor('/pages/profile/edit')" />
     <LoadingState v-else-if="status === 'loading'" text="正在读取个人资料" />
@@ -114,18 +117,13 @@ async function submit() {
         <button v-if="photoPath" class="btn btn-text" :disabled="saving || choosingPhoto" @click="undoPhoto">取消更换</button>
         <text v-if="photoError" class="notice notice-error" role="alert">{{ photoError }}</text>
       </view>
-      <view class="field"><text class="field-label">昵称</text><input v-model="form.nickname" @blur="syncFieldOnBlur('nickname', $event)" class="input" :disabled="saving" maxlength="40" placeholder-class="form-placeholder" placeholder="例如：乒乓小林" /></view>
-      <view class="field"><text class="field-label">真实姓名</text><input v-model="form.realName" @blur="syncFieldOnBlur('realName', $event)" class="input" :disabled="saving" maxlength="40" placeholder-class="form-placeholder" placeholder="输入你的真实姓名" /></view>
-      <view class="field"><text class="field-label">学院</text><input v-model="form.college" @blur="syncFieldOnBlur('college', $event)" class="input" :disabled="saving" maxlength="100" placeholder-class="form-placeholder" placeholder="例如：计算机学院" /></view>
-      <view class="grid-two">
-        <view class="field"><text class="field-label">专业</text><input v-model="form.major" @blur="syncFieldOnBlur('major', $event)" class="input" :disabled="saving" maxlength="100" placeholder-class="form-placeholder" placeholder="例如：软件工程" /></view>
-        <view class="field"><text class="field-label">年级</text><input v-model="form.grade" @blur="syncFieldOnBlur('grade', $event)" class="input" :disabled="saving" maxlength="40" placeholder-class="form-placeholder" placeholder="例如：2026 级" /></view>
-      </view>
-      <view class="field"><text class="field-label">个人简介</text><textarea v-model="form.bio" @blur="syncFieldOnBlur('bio', $event)" class="textarea" :disabled="saving" maxlength="500" placeholder-class="form-placeholder" placeholder="例如：周末常练球，喜欢直板快攻" /></view>
+      <view class="field"><text class="field-label">昵称</text><input aria-label="昵称" v-model="form.nickname" @blur="syncFieldOnBlur('nickname', $event)" class="input" :disabled="saving" maxlength="40" placeholder-class="form-placeholder" placeholder="例如：乒乓小林" /></view>
+      <view class="field"><text class="field-label">个人简介 <text class="optional">选填</text></text><textarea aria-label="个人简介" v-model="form.bio" @blur="syncFieldOnBlur('bio', $event)" class="textarea" :disabled="saving" maxlength="500" placeholder-class="form-placeholder" placeholder="例如：周末常练球，喜欢直板快攻" /></view>
       <view v-if="saveError" class="notice notice-error" role="alert">{{ saveError }}</view>
       <BottomAction><button class="btn btn-primary btn-block" :disabled="saving || choosingPhoto" @click="submit">{{ saving ? '保存中…' : '保存资料' }}</button></BottomAction>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>
@@ -138,4 +136,5 @@ async function submit() {
 .avatar-title { display: block; color: #173f35; font-size: 1rem; font-weight: 700; }
 .avatar-copy .row-meta { font-size: .875rem; }
 .field { margin-top: 1rem; }
+.optional { margin-left: .375rem; color: #5b6b64; font-size: .8125rem; font-weight: 400; }
 </style>

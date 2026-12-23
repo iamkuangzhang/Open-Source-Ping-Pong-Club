@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
@@ -88,7 +91,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="内容治理" subtitle="举报处理与内容隐藏" backable />
 
     <LoadingState v-if="!store.forumModerateChecked && store.forumReportsStatus !== 'error'" text="正在校验管理权限" />
@@ -200,6 +203,7 @@ async function review(reportId: string, action: 'HIDE' | 'DISMISS') {
       </view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

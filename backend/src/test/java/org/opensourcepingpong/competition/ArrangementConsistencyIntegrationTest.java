@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Verifies that the management preview and the persisted arrangement describe the same matches. */
 @SpringBootTest
+@org.springframework.context.annotation.Import(org.opensourcepingpong.organization.LegacyContractTestPolicy.class)
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 @Transactional

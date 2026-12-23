@@ -4,11 +4,12 @@ import jakarta.validation.constraints.*;
 
 public final class AuthDtos {
     private AuthDtos() {}
-    public record RegisterRequest(@NotBlank @Pattern(regexp="^[A-Za-z0-9_]{3,32}$") String account, @NotBlank @Size(min=8,max=72) String password, @NotBlank @Size(max=40) String nickname) {
-        @Override public String toString() { return "RegisterRequest[account="+account+", password=[REDACTED], nickname="+nickname+"]"; }
+    public record RegisterRequest(@NotBlank @Size(max=16) String phone, @NotBlank @Size(min=8,max=72) String password,
+        @NotBlank @Size(max=40) String nickname) {
+        @Override public String toString() { return "RegisterRequest[REDACTED]"; }
     }
-    public record LoginRequest(@NotBlank String account, @NotBlank String password) {
-        @Override public String toString() { return "LoginRequest[account="+account+", password=[REDACTED]]"; }
+    public record LoginRequest(@NotBlank @Size(max=254) String identifier, @NotBlank @Size(max=72) String password) {
+        @Override public String toString() { return "LoginRequest[REDACTED]"; }
     }
     public record RefreshRequest(@NotBlank String refreshToken) {
         @Override public String toString() { return "RefreshRequest[refreshToken=[REDACTED]]"; }

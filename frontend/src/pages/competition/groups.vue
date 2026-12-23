@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
@@ -98,7 +101,7 @@ async function saveTie() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="小组赛" subtitle="排名与本组赛程" backable />
     <LoadingState v-if="status === 'loading'" variant="list" text="正在加载小组赛程" :rows="3" />
     <ErrorState v-else-if="status === 'error'" title="暂时无法加载小组赛程" @retry="load" />
@@ -143,6 +146,7 @@ async function saveTie() {
       </view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

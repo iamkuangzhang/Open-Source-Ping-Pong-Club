@@ -78,7 +78,7 @@ public class OrganizationService {
         if (!Set.of("LEFT","REMOVED").contains(row.get("status"))) throw new BusinessException(HttpStatus.CONFLICT,"MEMBER_ALREADY_ACTIVE","成员资格已是有效状态");
         if (auth.roles(member).stream().anyMatch(role->role!=RoleCode.MEMBER))
             throw new BusinessException(HttpStatus.CONFLICT,"MEMBER_RESTORE_PROTECTED","请先核对历史职务，不能自动恢复管理权限");
-        if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from rating_accounts where user_id=?)",Boolean.class,member)))
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from rating_accounts where user_id=? and organization_id=?)",Boolean.class,member,OrganizationScope.LEGACY_ID)))
             throw new BusinessException(HttpStatus.CONFLICT,"RATING_ACCOUNT_NOT_FOUND","历史积分账户缺失，不能自动创建新账户");
         jdbc.update("update memberships set status='ACTIVE',left_at=null,updated_at=now() where id=?",row.get("id"));
         jdbc.update("""

@@ -12,6 +12,7 @@ import org.opensourcepingpong.membership.MembershipService;
 import org.opensourcepingpong.membership.MemberQrService;
 import org.opensourcepingpong.organization.AuthorizationService;
 import org.opensourcepingpong.organization.OrganizationService;
+import org.opensourcepingpong.organization.OrgDirectoryService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.opensourcepingpong.competition.ScheduleService;
 import org.opensourcepingpong.competition.GroupStandingsService;
@@ -30,11 +31,13 @@ class SecurityConfigurationTest {
     @MockBean JwtService jwtService;
     @MockBean org.opensourcepingpong.user.domain.UserRepository users;
     @MockBean AuthService authService;
+    @MockBean org.opensourcepingpong.auth.ContactIdentityService contactIdentityService;
     @MockBean UserService userService;
     @MockBean MembershipService membershipService;
     @MockBean MemberQrService memberQrService;
     @MockBean AuthorizationService authorizationService;
     @MockBean OrganizationService organizationService;
+    @MockBean OrgDirectoryService orgDirectoryService;
     @MockBean JdbcTemplate jdbcTemplate;
     @MockBean ScheduleService scheduleService;
     @MockBean GroupStandingsService groupStandingsService;
@@ -54,6 +57,7 @@ class SecurityConfigurationTest {
     void newManagementReadsRequireAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/admin/members")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/organization/roles")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/organizations")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/membership/me/access")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/users/me/activity/posts")).andExpect(status().isUnauthorized());
     }

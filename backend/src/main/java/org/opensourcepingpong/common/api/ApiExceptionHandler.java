@@ -12,10 +12,13 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.hibernate.exception.ConstraintViolationException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -33,6 +36,11 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiResponse<Void>> typeMismatch(MethodArgumentTypeMismatchException exception) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
             .body(ApiResponse.failure("INVALID_PARAMETER", "参数 %s 取值无效".formatted(exception.getName())));
+    }
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    ResponseEntity<ApiResponse<Void>> methodValidation(HandlerMethodValidationException exception) {
+        if (exception.isForReturnValue()) return unexpected(exception);
+        return ResponseEntity.badRequest().body(ApiResponse.failure("VALIDATION_ERROR", "请求参数校验失败"));
     }
     @ExceptionHandler(MissingServletRequestParameterException.class)
     ResponseEntity<ApiResponse<Void>> missingParameter(MissingServletRequestParameterException exception) {
@@ -63,8 +71,22 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT)
             .body(ApiResponse.failure("CONCURRENT_UPDATE", "数据正在被其他操作修改，请刷新后重试"));
     }
-    @ExceptionHandler(DuplicateKeyException.class)
-    ResponseEntity<ApiResponse<Void>> duplicateKey(DuplicateKeyException exception) {
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ApiResponse<Void>> duplicateKey(DataIntegrityViolationException exception) {
+        for (Throwable cause=exception; cause!=null; cause=cause.getCause()) {
+            if (cause instanceof ConstraintViolationException constraint) {
+                String name = constraint.getConstraintName();
+                if ("nickname_reservations_pkey".equals(name)) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body(ApiResponse.failure("AUTH_NICKNAME_EXISTS", "这个昵称已被使用，请换一个"));
+                }
+                if ("users_login_phone_unique".equals(name) || "users_login_email_unique".equals(name)) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body(ApiResponse.failure("AUTH_CONTACT_UNAVAILABLE", "该联系方式暂不可绑定"));
+                }
+            }
+        }
+        if (!(exception instanceof DuplicateKeyException)) return unexpected(exception);
         return ResponseEntity.status(HttpStatus.CONFLICT)
             .body(ApiResponse.failure("CONFLICT", "资源已存在或存在冲突，请勿重复提交"));
     }

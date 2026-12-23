@@ -129,7 +129,7 @@ class MembershipServiceTest {
   }
 
   private static MembershipService.ApplyRequest request() {
-    return new MembershipService.ApplyRequest("张三", "20260001", "计院", "软件工程", "2026", "13000000000", "想加入开源乓协");
+    return new MembershipService.ApplyRequest("张三", "想加入开源乓协");
   }
 
   private static void setField(Object target, String name, Object value) throws Exception {

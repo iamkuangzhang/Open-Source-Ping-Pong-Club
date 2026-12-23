@@ -13,6 +13,7 @@ import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.AuthorizationService;
 import org.opensourcepingpong.organization.Permission;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.opensourcepingpong.rating.RatingSettlementService;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -28,11 +29,11 @@ class CompetitionControllerTest {
   @BeforeEach void setup() { controller = new CompetitionController(jdbc, auth, schedules, ratings); }
 
   @Test void publicCompetitionListExcludesDrafts() {
-    when(jdbc.queryForList(contains("status<>'DRAFT'"))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("status<>'DRAFT'"), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of());
 
     controller.list();
 
-    verify(jdbc).queryForList(contains("status<>'DRAFT'"));
+    verify(jdbc).queryForList(contains("status<>'DRAFT'"), eq(OrganizationScope.LEGACY_ID));
   }
 
   @Test void publicGroupsExcludeDraftsAndDraftCancellations() {
@@ -251,7 +252,7 @@ class CompetitionControllerTest {
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries where"),
         eq(Integer.class), eq(competition))).thenReturn(1);
     when(jdbc.queryForObject(startsWith("select count(*) from competition_entries e"),
-        eq(Integer.class), eq(competition))).thenReturn(1);
+        eq(Integer.class), eq(competition), eq(OrganizationScope.LEGACY_ID))).thenReturn(1);
     Instant now = Instant.now();
     var request = new CompetitionController.Create("Test", null, CompetitionType.DAILY,
         CompetitionFormat.SINGLE_ELIMINATION, "MEMBERS_ONLY", false, 8, 3, "Gym",

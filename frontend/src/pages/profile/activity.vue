@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -21,6 +23,7 @@ type UpcomingMatch = { id: string; competitionId: string; competitionTitle: stri
 const matchAvailability = { CAN_REPORT: '填写比分', WAITING_EVENT: '等待赛事开始', WAITING_OPPONENT: '等待对手' }
 const store = useAppStore()
 const section = ref<Section>('competitions')
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 const rows = ref<Item[]>([])
 const page = ref(1)
 const more = ref(false)
@@ -101,7 +104,7 @@ function openMatch(match: UpcomingMatch) {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader :title="title" backable />
     <EmptyState v-if="!store.signedIn" title="请先登录" action="去登录" @action="go('/pages/auth/login')" />
     <template v-else>
@@ -143,6 +146,7 @@ function openMatch(match: UpcomingMatch) {
       <button v-else-if="more" class="btn btn-secondary btn-block more" :disabled="loading" @click="load(page + 1)">加载更多</button>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

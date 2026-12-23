@@ -10,11 +10,12 @@ import EmptyState from '../../components/EmptyState.vue'
 import { useAppStore } from '../../stores/app'
 import { formatDate, go, signInFor } from '../../utils/ui'
 import { adminError, memberAdmin } from '../../services/memberAdmin'
+import { directoryPath, entryReplace, loginPath } from '../../services/organizationEntry'
 
 const store = useAppStore()
 const withdrawing = ref(false)
 const withdrawError = ref('')
-const form = reactive({ realName: store.me?.realName || '', studentNumber: '', college: store.me?.college || '', major: store.me?.major || '', grade: store.me?.grade || '', phone: '', reason: '' })
+const form = reactive({ realName: store.me?.realName || '', reason: '' })
 const maySubmit = computed(() => store.canApply && (
   store.applicationStatus === 'empty' || (store.applicationStatus === 'success' && ['REJECTED', 'CANCELLED'].includes(store.application?.status || ''))
 ))
@@ -24,7 +25,11 @@ async function check() {
   await store.loadAccess()
   if (store.canApply) await store.loadApplication()
 }
-onShow(() => { void check() })
+onShow(() => {
+  store.initApi()
+  if (!store.signedIn) entryReplace(loginPath)
+  else void check()
+})
 async function withdraw() {
   const application = store.application
   if (!application || application.status !== 'PENDING' || withdrawing.value) return
@@ -42,9 +47,9 @@ async function withdraw() {
 }
 async function submit() {
   if (!maySubmit.value || store.loading) return
-  if (Object.entries(form).some(([key, value]) => key !== 'reason' && !value.trim())) { uni.showToast({ title: '请完整填写申请信息', icon: 'none' }); return }
+  if (!form.realName.trim()) { store.error = '请输入真实姓名。'; return }
   try {
-    await store.applyMembership(form)
+    await store.applyMembership({ realName: form.realName.trim(), reason: form.reason.trim() })
     uni.showToast({ title: '申请已提交', icon: 'success' })
   } catch (error) {
     if ((error as { statusCode?: number }).statusCode === 409) {
@@ -56,8 +61,8 @@ async function submit() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs apply-page">
-    <AppHeader title="申请加入开源乓协" subtitle="审核通过后成为正式成员" backable />
+  <view v-if="store.signedIn" class="app-shell no-tabs apply-page">
+    <AppHeader title="申请加入开源乓协" subtitle="审核通过后成为正式成员" backable :back-action="() => entryReplace(directoryPath)" />
     <EmptyState v-if="!store.signedIn" title="请先登录" action="去登录" @action="signInFor('/pages/membership/apply')" />
     <LoadingState v-else-if="store.accessStatus === 'loading' || store.accessStatus === 'idle'" text="正在核实成员身份" />
     <ErrorState v-else-if="store.accessStatus === 'error'" title="暂时无法核实成员身份" @retry="check" />
@@ -74,9 +79,11 @@ async function submit() {
       <view v-if="withdrawError" class="notice notice-error">{{ withdrawError }}</view>
     </view>
     <template v-if="maySubmit">
-      <view class="notice">姓名、学号和手机号仅用于申请审核；仅有审核权限的管理人员可查看申请资料。通过后，身份验证页只显示已审核姓名、成员编号和职务，不显示学号或手机号。</view>
-      <view class="form-section"><text class="section-title">基本信息</text><view class="field"><text class="field-label">真实姓名</text><input v-model="form.realName" class="input" placeholder-class="form-placeholder" placeholder="输入学籍登记的姓名" /></view><view class="field"><text class="field-label">学号</text><input v-model="form.studentNumber" class="input" placeholder-class="form-placeholder" placeholder="输入完整学号" /></view><view class="field"><text class="field-label">学院</text><input v-model="form.college" class="input" placeholder-class="form-placeholder" placeholder="例如：计算机学院" /></view><view class="grid-two"><view class="field"><text class="field-label">专业</text><input v-model="form.major" class="input" placeholder-class="form-placeholder" placeholder="例如：软件工程" /></view><view class="field"><text class="field-label">年级</text><input v-model="form.grade" class="input" placeholder-class="form-placeholder" placeholder="例如：2026 级" /></view></view><view class="field"><text class="field-label">手机号</text><input v-model="form.phone" class="input" type="number" placeholder-class="form-placeholder" placeholder="输入常用手机号" /></view></view>
-      <view class="form-section"><text class="section-title">申请说明</text><view class="field"><textarea v-model="form.reason" class="textarea" placeholder-class="form-placeholder" placeholder="简单介绍乒乓球经历或加入原因（可选）" /></view></view>
+      <view class="form-section">
+        <view class="field"><text class="field-label">真实姓名</text><input v-model="form.realName" class="input" maxlength="40" aria-label="真实姓名" placeholder-class="form-placeholder" placeholder="请输入真实姓名" />
+          <text class="form-hint">用于入会审核；通过后，原有组织的成员身份验证页会显示已审核姓名。</text></view>
+        <view class="field"><text class="field-label">申请说明（选填）</text><textarea v-model="form.reason" class="textarea" maxlength="500" aria-label="申请说明" placeholder-class="form-placeholder" placeholder="简单说说你为什么想加入" /></view>
+      </view>
       <view v-if="store.error" class="notice notice-error">{{ store.error }}</view>
       <BottomAction><button class="btn btn-primary btn-block" :disabled="store.loading" @click="submit">提交申请</button></BottomAction>
     </template>

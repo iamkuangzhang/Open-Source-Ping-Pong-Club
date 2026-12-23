@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -6,7 +9,8 @@ import AppIcon from '../../components/AppIcon.vue'
 import BottomAction from '../../components/BottomAction.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import LoadingState from '../../components/LoadingState.vue'
-import { api, mediaUrl } from '../../services/api'
+import { api } from '../../services/api'
+import { useScopedMedia } from '../../services/scopedMedia'
 import { adminError } from '../../services/memberAdmin'
 import { useAppStore, type Post } from '../../stores/app'
 import { back, go, signInFor } from '../../utils/ui'
@@ -18,7 +22,8 @@ const busy = ref(false)
 const error = ref('')
 const failed = ref(false)
 const photoPath = ref('')
-const existingPhoto = ref('')
+const existingPhotoPath = ref('')
+const existingPhoto = useScopedMedia(() => existingPhotoPath.value)
 const photoId = ref('')
 const form = reactive({ title: '', price: '', condition: '九成新', content: '', contact: '' })
 async function load() {
@@ -39,7 +44,7 @@ async function load() {
     Object.assign(form,{ title: post.title, price: post.price === '面议' ? '' : post.price || '',
       condition: separator >= 0 ? content.slice(0,separator) : '', content: separator >= 0 ? content.slice(separator+3) : content,
       contact: post.contact || '' })
-    existingPhoto.value = mediaUrl(post.image_url) || ''
+    existingPhotoPath.value = post.image_url || ''
   } catch (failure) { failed.value = true; error.value = adminError(failure, '暂时无法查看该二手信息') }
   finally { loading.value = false }
 }
@@ -81,7 +86,7 @@ async function submit() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs form-page">
+  <view v-if="legacyReady" class="app-shell no-tabs form-page">
     <AppHeader :title="id ? '编辑二手信息' : '发布二手'" backable />
     <ErrorState v-if="!store.signedIn" title="登录后发布器材信息" retry="去登录" @retry="signInFor('/pages/community/market-create')" />
     <LoadingState v-else-if="loading" text="正在读取器材信息" />
@@ -92,17 +97,18 @@ async function submit() {
         <AppIcon v-else name="market" size="lg" />
         <view><text class="row-title">{{ photoPath || existingPhoto ? '更换照片' : '添加器材照片' }}</text><text class="row-meta">可选 · 1 张 · 不超过 4 MB</text></view>
       </button>
-      <view class="field"><text class="field-label">物品名称</text><input v-model="form.title" class="input" maxlength="160" placeholder-class="form-placeholder" placeholder="例如：VIS 底板 FL 手柄" /></view>
+      <view class="field"><text class="field-label">物品名称</text><input aria-label="物品名称" v-model="form.title" class="input" maxlength="160" placeholder-class="form-placeholder" placeholder="例如：VIS 底板 FL 手柄" /></view>
       <view class="grid-two">
         <view class="field"><text class="field-label">价格（元）</text><input v-model="form.price" class="input" type="digit" placeholder-class="form-placeholder" placeholder="留空为面议" /></view>
         <view class="field"><text class="field-label">成色</text><input v-model="form.condition" class="input" maxlength="40" placeholder-class="form-placeholder" placeholder="例如：九成新" /></view>
       </view>
-      <view class="field"><text class="field-label">物品说明</text><textarea v-model="form.content" class="textarea" maxlength="3000" placeholder-class="form-placeholder" placeholder="说明使用情况、瑕疵和可面交地点" /></view>
-      <view class="field"><text class="field-label">联系方式</text><input v-model="form.contact" class="input" maxlength="120" placeholder-class="form-placeholder" placeholder="输入手机号或其他联系方式" /><text class="row-meta">仅登录用户可查看。</text></view>
+      <view class="field"><text class="field-label">物品说明</text><textarea aria-label="物品说明" v-model="form.content" class="textarea" maxlength="3000" placeholder-class="form-placeholder" placeholder="说明使用情况、瑕疵和可面交地点" /></view>
+      <view class="field"><text class="field-label">联系方式</text><input aria-label="联系方式" v-model="form.contact" class="input" maxlength="120" placeholder-class="form-placeholder" placeholder="输入手机号或其他联系方式" /><text class="row-meta">仅登录用户可查看。</text></view>
       <view v-if="error" class="notice notice-error" role="alert">{{ error }}</view>
       <BottomAction><button class="btn btn-primary btn-block" :disabled="busy" @click="submit">{{ busy ? '正在保存…' : id ? '保存修改' : '发布二手信息' }}</button></BottomAction>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

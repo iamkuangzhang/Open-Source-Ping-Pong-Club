@@ -16,5 +16,5 @@ interface MembershipApplicationRepository extends JpaRepository<MembershipApplic
     Optional<MembershipApplication> findForReview(@Param("id") UUID id);
 }
 interface MembershipRepository extends JpaRepository<Membership,UUID>{Optional<Membership> findByUserId(UUID userId); boolean existsByUserId(UUID userId);}
-interface RatingAccountRepository extends JpaRepository<RatingAccount,UUID>{}
+interface RatingAccountRepository extends JpaRepository<RatingAccount,RatingAccount.Key>{}
 interface RatingLedgerRepository extends JpaRepository<RatingLedger,UUID>{}

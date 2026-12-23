@@ -7,6 +7,7 @@ import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.ApiResponse;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.common.media.ImageTypes;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -32,18 +33,19 @@ class MarketImageController {
         byte[] bytes = file.getBytes();
         String media = imageType(bytes);
         if (media == null || !media.equals(file.getContentType())) throw invalidImage();
+        UUID org = OrganizationScope.current().id();
         jdbc.queryForList("select id from users where id=? for update", owner.userId());
         jdbc.update("""
-            delete from market_images i where owner_user_id=? and created_at<now()-interval '1 day'
+            delete from market_images i where owner_user_id=? and organization_id=? and created_at<now()-interval '1 day'
               and not exists(select 1 from community_posts p where p.market_image_id=i.id)
-            """, owner.userId());
+            """, owner.userId(),org);
         Integer pending = jdbc.queryForObject("""
-            select count(*) from market_images i where owner_user_id=?
+            select count(*) from market_images i where owner_user_id=? and organization_id=?
               and not exists(select 1 from community_posts p where p.market_image_id=i.id)
-            """, Integer.class, owner.userId());
+            """, Integer.class, owner.userId(),org);
         if (pending != null && pending >= 6) throw new BusinessException(HttpStatus.CONFLICT, "IMAGE_UPLOAD_LIMIT", "有多张图片尚未发布，请稍后再上传");
         UUID id = UUID.randomUUID();
-        jdbc.update("insert into market_images(id,owner_user_id,media_type,content) values (?,?,?,?)", id, owner.userId(), media, bytes);
+        jdbc.update("insert into market_images(id,owner_user_id,media_type,content,organization_id) values (?,?,?,?,?)", id, owner.userId(), media, bytes,org);
         return ApiResponse.ok(Map.of("id", id));
     }
 
@@ -51,10 +53,11 @@ class MarketImageController {
     ResponseEntity<byte[]> image(@PathVariable UUID id) {
         return jdbc.query("""
             select i.media_type,i.content from market_images i join community_posts p on p.market_image_id=i.id
-            where i.id=? and p.post_type='MARKETPLACE' and p.visibility='PUBLIC'
+            where i.id=? and i.organization_id=? and p.organization_id=i.organization_id
+              and p.post_type='MARKETPLACE' and p.visibility='PUBLIC'
               and p.status in ('ON_SALE','PUBLISHED','SOLD') and (p.expires_at is null or p.expires_at>now())
             """, (rs, row) -> ResponseEntity.ok().contentType(MediaType.parseMediaType(rs.getString("media_type")))
-                .header("X-Content-Type-Options", "nosniff").cacheControl(CacheControl.noCache()).body(rs.getBytes("content")), id)
+                .header("X-Content-Type-Options", "nosniff").cacheControl(CacheControl.noStore()).body(rs.getBytes("content")), id,OrganizationScope.current().id())
             .stream().findFirst().orElseGet(() -> ResponseEntity.notFound().build());
     }
 

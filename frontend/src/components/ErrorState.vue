@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
+import { activateOnKey } from '../utils/ui'
 
 withDefaults(defineProps<{
   title?: string
@@ -13,7 +14,8 @@ withDefaults(defineProps<{
   compact: true
 })
 
-defineEmits<{ retry: [] }>()
+const emit = defineEmits<{ retry: [] }>()
+const retryAction = () => emit('retry')
 </script>
 
 <template>
@@ -22,7 +24,9 @@ defineEmits<{ retry: [] }>()
       <text class="state-title">{{ title }}</text>
       <text v-if="description" class="state-description">{{ description }}</text>
     </view>
-    <button v-if="retry" class="state-action" @click="$emit('retry')">
+    <button v-if="retry" class="state-action" role="button" tabindex="0"
+      :aria-label="typeof retry === 'string' ? retry : '重试'"
+      @click="retryAction" @keydown="activateOnKey($event, retryAction)">
       <text>{{ typeof retry === 'string' ? retry : '重试' }}</text>
       <AppIcon name="chevron-right" size="sm" />
     </button>
@@ -36,4 +40,5 @@ defineEmits<{ retry: [] }>()
 .state-title { display: block; color: #252d29; font-size: .875rem; font-weight: 700; line-height: 1.4; }
 .state-description { display: block; margin-top: .2rem; color: #66706b; font-size: .8125rem; line-height: 1.45; }
 .state-action { display: flex; min-width: 3.5rem; min-height: 2.75rem; align-items: center; justify-content: flex-end; gap: .1rem; margin: 0; padding: 0; color: #173f35; background: transparent !important; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
+.state-action:focus-visible { outline: 2px solid #28604d; outline-offset: 2px; }
 </style>

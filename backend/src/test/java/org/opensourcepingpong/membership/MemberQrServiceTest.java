@@ -27,7 +27,7 @@ class MemberQrServiceTest {
   @BeforeEach
   void setUp() {
     when(redis.opsForValue()).thenReturn(values);
-    service = new MemberQrService(memberships, redis, roles, applications);
+    service = new MemberQrService(memberships, redis, roles, applications, mock(org.springframework.jdbc.core.JdbcTemplate.class));
   }
 
   @Test

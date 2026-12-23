@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useLegacyBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useLegacyBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, onMounted, ref } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
@@ -171,7 +174,7 @@ onMounted(() => { store.initApi(); void load() })
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader :title="canManage ? '成员与职务' : '成员名单'" backable />
     <view v-if="feedback" class="notice notice-success">{{ feedback }}</view>
     <template v-if="selected">
@@ -247,6 +250,7 @@ onMounted(() => { store.initApi(); void load() })
       </view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { computed, onMounted } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -7,14 +10,14 @@ import ErrorState from '../../components/ErrorState.vue'
 import { useAppStore } from '../../stores/app'
 import { formatDate, go, signInFor } from '../../utils/ui'
 const store = useAppStore()
-onMounted(() => store.bootstrap())
+onMounted(() => store.loadPrivate())
 const rank = computed(() => store.rating ? store.leaderboard.findIndex((item) => item.user_id === store.rating?.user_id) + 1 : 0)
 const delta = (item: any) => item.rating_delta ?? item.delta ?? 0
 const reason = (item: any) => item.reason || (item.source_type === 'INITIAL' ? '初始积分' : '比赛积分')
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="我的积分" backable />
     <LoadingState v-if="store.ratingSummaryStatus === 'loading'" text="正在加载积分" />
     <view v-else-if="store.rating" class="rating-summary"><view><text class="summary-label">当前积分</text><text class="summary-score">{{ store.rating.current_rating }}</text></view><view class="summary-meta"><text>最高 {{ store.rating.highest_rating }}</text><text>排名 #{{ rank || '—' }}</text><text>{{ store.rating.rated_matches }} 场</text></view></view>
@@ -38,6 +41,7 @@ const reason = (item: any) => item.reason || (item.source_type === 'INITIAL' ? '
       </view>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

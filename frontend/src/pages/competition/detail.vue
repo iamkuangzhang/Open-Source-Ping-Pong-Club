@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useAppStore } from '../../stores/app'
@@ -102,7 +105,7 @@ async function leave() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="比赛详情" backable :action="store.canManage && detail ? '赛事管理' : undefined"
       @action="go('/pages/competition/manage', { id })" />
     <LoadingState v-if="loading && !detail" />
@@ -173,6 +176,7 @@ async function leave() {
       <view class="detail-section"><text class="section-title">赛事规则</text><text class="body-copy">{{ (detail.competition_type || detail.type) === 'RATED' ? '本赛事为单打。仅双方均为有效正式成员的有效场次计入积分，赛事确认后统一结算。' : '本赛事为单打，不计入会员积分。赛果与排名在赛事确认后公布。' }}</text></view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

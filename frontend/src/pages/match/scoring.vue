@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -162,7 +165,7 @@ async function submit() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs scoring">
+  <view v-if="legacyReady" class="app-shell no-tabs scoring">
     <AppHeader :title="correction ? '更正比分' : '填写比分'" backable />
     <LoadingState v-if="loading" text="正在加载场次" />
     <ErrorState v-else-if="!item" title="无法打开场次" :description="errorText" @retry="load" />
@@ -220,6 +223,7 @@ async function submit() {
       <view v-else-if="errorText" class="notice notice-error" role="alert">{{ errorText }}</view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

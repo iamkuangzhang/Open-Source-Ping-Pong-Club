@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useLegacyBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useLegacyBoundary()
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -22,11 +25,7 @@ const submitError = ref('')
 const canDecide = computed(() => detail.value?.status === 'PENDING')
 const fields = computed(() => detail.value ? [
   ['真实姓名', detail.value.realName],
-  ['学号', detail.value.studentNumber],
-  ['学院', detail.value.college],
-  ['专业', detail.value.major],
-  ['年级', detail.value.grade],
-  ['手机号', detail.value.phone],
+  ['昵称', detail.value.nickname || '未设置'],
   ['申请说明', detail.value.reason || '未填写']
 ] : [])
 
@@ -96,7 +95,7 @@ onLoad((query) => {
 </script>
 
 <template>
-  <view class="app-shell no-tabs" :class="{ 'has-dock': canDecide }">
+  <view v-if="legacyReady" class="app-shell no-tabs" :class="{ 'has-dock': canDecide }">
     <AppHeader title="审核申请" subtitle="请核对申请资料后再提交决定" :back-action="backToList" backable />
     <LoadingState v-if="loading" text="正在加载申请详情" />
     <ErrorState v-else-if="!detail" title="无法打开申请详情" :description="loadError"
@@ -112,9 +111,6 @@ onLoad((query) => {
         </view>
       </view>
       <view v-if="canDecide" class="review-controls">
-        <view v-if="detail.duplicateStudentNumber" class="notice notice-error">
-          有其他有效正式成员使用相同学号。请先核对身份和申请资料，再决定是否通过。
-        </view>
         <view class="surface opinion">
           <text class="section-title">审核意见</text>
           <text class="field-label">选填，将随审核结果发送给申请人</text>
@@ -132,6 +128,7 @@ onLoad((query) => {
       <view v-else class="notice">{{ detail.reviewComment || '这份申请已处理' }}</view>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

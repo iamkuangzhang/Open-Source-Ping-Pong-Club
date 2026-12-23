@@ -21,6 +21,11 @@ spring:
     enabled: true
   mvc:
     log-request-details: false
+  mail:
+    properties:
+      "[mail.smtp.connectiontimeout]": 4000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
 logging:
   level:
     root: INFO

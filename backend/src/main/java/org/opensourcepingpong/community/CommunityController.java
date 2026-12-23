@@ -11,6 +11,7 @@ import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.ApiResponse;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.AuthorizationService;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.opensourcepingpong.organization.Permission;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -40,9 +41,9 @@ public class CommunityController {
     auth.require(p.userId(), Permission.ANNOUNCEMENT_MANAGE);
     return ApiResponse.ok(jdbc.queryForList("""
         select id,title,content,visibility,pinned_at,expires_at,created_at from community_posts
-        where post_type='ANNOUNCEMENT' and status='PUBLISHED'
+        where post_type='ANNOUNCEMENT' and status='PUBLISHED' and organization_id=?
         order by pinned_at desc nulls last,created_at desc,id
-        """));
+        """,org()));
   }
 
   @GetMapping({"/play-posts", "/meetups"})
@@ -76,8 +77,8 @@ public class CommunityController {
           (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count
         from community_posts p
         where p.id=? and p.post_type=? and p.status<>'DELETED'
-          and (p.expires_at is null or p.expires_at>current_timestamp)
-        """, id, kind);
+          and (p.expires_at is null or p.expires_at>current_timestamp) and p.organization_id=?
+        """, id, kind, org());
     if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "COMMUNITY_POST_NOT_FOUND", "post not found");
     var post = rows.getFirst();
     if ("OFF_SHELF".equals(post.get("status")) && (principal == null || !principal.userId().equals(post.get("author_user_id")))) {
@@ -115,8 +116,8 @@ public class CommunityController {
     int changed = jdbc.update("""
         update community_posts
         set title=?,content=?,visibility=?,expires_at=?,updated_at=current_timestamp
-        where id=? and post_type='ANNOUNCEMENT' and status='PUBLISHED'
-        """, r.title(), r.content(), visibility(r.visibility()), sqlTimestamp(r.expiresAt()), id);
+        where id=? and post_type='ANNOUNCEMENT' and status='PUBLISHED' and organization_id=?
+        """, r.title(), r.content(), visibility(r.visibility()), sqlTimestamp(r.expiresAt()), id, org());
     if (changed != 1) throw new BusinessException(HttpStatus.NOT_FOUND, "COMMUNITY_POST_NOT_FOUND", "announcement not found");
     return ApiResponse.ok(null);
   }
@@ -124,7 +125,7 @@ public class CommunityController {
   @DeleteMapping("/admin/announcements/{id}")
   ApiResponse<Void> deleteAnnouncement(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
     auth.require(p.userId(), Permission.ANNOUNCEMENT_MANAGE);
-    int changed = jdbc.update("update community_posts set status='DELETED',pinned_at=null,updated_at=current_timestamp where id=? and post_type='ANNOUNCEMENT' and status='PUBLISHED'", id);
+    int changed = jdbc.update("update community_posts set status='DELETED',pinned_at=null,updated_at=current_timestamp where id=? and post_type='ANNOUNCEMENT' and status='PUBLISHED' and organization_id=?", id, org());
     if (changed != 1) throw new BusinessException(HttpStatus.NOT_FOUND, "COMMUNITY_POST_NOT_FOUND", "announcement not found");
     return ApiResponse.ok(null);
   }
@@ -134,8 +135,8 @@ public class CommunityController {
     auth.require(p.userId(), Permission.ANNOUNCEMENT_MANAGE);
     if (jdbc.update("""
         update community_posts set pinned_at=case when ? then coalesce(pinned_at,now()) else null end,updated_at=now()
-        where id=? and post_type='ANNOUNCEMENT' and status='PUBLISHED'
-        """, r.pinned(), id) != 1) throw postMissing();
+        where id=? and post_type='ANNOUNCEMENT' and status='PUBLISHED' and organization_id=?
+        """, r.pinned(), id, org()) != 1) throw postMissing();
     return ApiResponse.ok(null);
   }
   public record Pin(@jakarta.validation.constraints.NotNull Boolean pinned) {}
@@ -168,7 +169,7 @@ public class CommunityController {
   @PostMapping({"/play-posts/{id}/participants", "/meetups/{id}/participants"})
   @Transactional
   ApiResponse<Void> joinPlayPost(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
-    var post = one("select id,post_type,status,max_participants,event_time,expires_at,visibility from community_posts where id=? for update", id);
+    var post = one("select id,post_type,status,max_participants,event_time,expires_at,visibility from community_posts where id=? and organization_id=? for update", id, org());
     if (!"MEETUP".equals(post.get("post_type")) || !"PUBLISHED".equals(playStatus(post)) || expired(post.get("expires_at"))
         || !(post.get("max_participants") instanceof Number)) throw playNotOpen();
     if (!visible(post,p)) throw new BusinessException(HttpStatus.FORBIDDEN,"PERMISSION_DENIED","仅正式成员可加入");
@@ -188,7 +189,7 @@ public class CommunityController {
   @Transactional
   ApiResponse<Void> leavePlayPost(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
     var rows = jdbc.queryForList(
-        "select id from community_posts where id=? and post_type='MEETUP' and status<>'DELETED' for update", id);
+        "select id from community_posts where id=? and post_type='MEETUP' and status<>'DELETED' and organization_id=? for update", id, org());
     if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, "PLAY_POST_NOT_FOUND", "play post not found");
     jdbc.update("delete from meetup_participants where post_id=? and user_id=?", id, p.userId());
     return ApiResponse.ok(null);
@@ -261,7 +262,7 @@ public class CommunityController {
 
   @GetMapping("/play-posts/{id}/participants")
   ApiResponse<?> playParticipants(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
-    var post=jdbc.queryForList("select author_user_id from community_posts where id=? and post_type='MEETUP' and status<>'DELETED'",id);
+    var post=jdbc.queryForList("select author_user_id from community_posts where id=? and post_type='MEETUP' and status<>'DELETED' and organization_id=?",id,org());
     if(post.isEmpty())throw postMissing();
     if(p==null||!p.userId().equals(post.getFirst().get("author_user_id")))
       throw new BusinessException(HttpStatus.FORBIDDEN,"PERMISSION_DENIED","仅发起人可以查看参与名单");
@@ -273,12 +274,12 @@ public class CommunityController {
 
   @GetMapping("/notifications")
   ApiResponse<?> notifications(@AuthenticationPrincipal AuthPrincipal p) {
-    return ApiResponse.ok(jdbc.queryForList("select id,notification_type,title,content,read_at,created_at,related_type,related_id from notifications where user_id=? order by created_at desc,id", p.userId()));
+    return ApiResponse.ok(jdbc.queryForList("select id,notification_type,title,content,read_at,created_at,related_type,related_id from notifications where user_id=? and organization_id=? order by created_at desc,id", p.userId(), OrganizationScope.current().id()));
   }
 
   @PostMapping("/notifications/{id}/read")
   ApiResponse<Void> read(@AuthenticationPrincipal AuthPrincipal p, @PathVariable UUID id) {
-    if (jdbc.update("update notifications set read_at=coalesce(read_at,?) where id=? and user_id=?", sqlTimestamp(Instant.now()), id, p.userId()) == 0) {
+    if (jdbc.update("update notifications set read_at=coalesce(read_at,?) where id=? and user_id=? and organization_id=?", sqlTimestamp(Instant.now()), id, p.userId(), OrganizationScope.current().id()) == 0) {
       throw new BusinessException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "notification not found");
     }
     return ApiResponse.ok(null);
@@ -286,7 +287,7 @@ public class CommunityController {
 
   @PostMapping("/notifications/read-all")
   ApiResponse<Void> readAll(@AuthenticationPrincipal AuthPrincipal p) {
-    jdbc.update("update notifications set read_at=? where user_id=? and read_at is null", sqlTimestamp(Instant.now()), p.userId());
+    jdbc.update("update notifications set read_at=? where user_id=? and organization_id=? and read_at is null", sqlTimestamp(Instant.now()), p.userId(), OrganizationScope.current().id());
     return ApiResponse.ok(null);
   }
 
@@ -301,14 +302,17 @@ public class CommunityController {
                (select count(*) from meetup_participants mp where mp.post_id=p.id) as participant_count
         from community_posts p
         where p.post_type=? and %s and (p.expires_at is null or p.expires_at>current_timestamp)
-          and (p.visibility='PUBLIC' or ?)
+          and (p.visibility='PUBLIC' or ?) and p.organization_id=?
         order by case when p.post_type='MEETUP' and p.status='PUBLISHED' and p.event_time>now() then 0 else 1 end,
                  case when p.post_type='MEETUP' and p.status='PUBLISHED' and p.event_time>now() then p.event_time end,
                  p.pinned_at desc nulls last,p.created_at desc,p.id
-        """.formatted(statusFilter), type, canSeeMembersOnly);
+        """.formatted(statusFilter), type, canSeeMembersOnly, org());
     if ("MEETUP".equals(type)) {
       Set<UUID> joined = principal == null ? Set.of() : new HashSet<>(jdbc.queryForList(
-          "select post_id from meetup_participants where user_id=?", UUID.class, principal.userId()));
+          """
+          select m.post_id from meetup_participants m join community_posts p on p.id=m.post_id
+          where m.user_id=? and p.organization_id=?
+          """, UUID.class, principal.userId(), org()));
       return ApiResponse.ok(posts.stream().map(row -> {
         var view = new LinkedHashMap<>(row);
         view.put("status", playStatus(row));
@@ -323,18 +327,18 @@ public class CommunityController {
     validateRatingRange(r);
     UUID id = UUID.randomUUID();
     jdbc.update("""
-        insert into community_posts(id,post_type,title,content,author_user_id,status,visibility,expires_at,max_participants,event_time,location,contact,price,minimum_rating,maximum_rating,market_image_id)
-        values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, id, type, r.title(), r.content(), user, status, visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), r.price(), r.minimumRating(), r.maximumRating(), "MARKETPLACE".equals(type) ? r.imageId() : null);
+        insert into community_posts(id,post_type,title,content,author_user_id,status,visibility,expires_at,max_participants,event_time,location,contact,price,minimum_rating,maximum_rating,market_image_id,organization_id)
+        values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, id, type, r.title(), r.content(), user, status, visibility(r.visibility()), sqlTimestamp(r.expiresAt()), r.maxParticipants(), sqlTimestamp(r.eventTime()), r.location(), r.contact(), r.price(), r.minimumRating(), r.maximumRating(), "MARKETPLACE".equals(type) ? r.imageId() : null, org());
     return ApiResponse.ok(Map.of("id", id));
   }
 
   private void notifyPlayParticipants(UUID post, String title, String content) {
     var participants = jdbc.queryForList("select user_id from meetup_participants where post_id=?", UUID.class, post);
     for (UUID user : participants) jdbc.update("""
-        insert into notifications(id,user_id,notification_type,title,content,related_type,related_id)
-        values (?,?,'PLAY_UPDATE',?,?,'PLAY',?)
-        """, UUID.randomUUID(), user, title, content, post);
+        insert into notifications(id,user_id,notification_type,title,content,related_type,related_id,organization_id)
+        values (?,?,'PLAY_UPDATE',?,?,'PLAY',?,?)
+        """, UUID.randomUUID(), user, title, content, post, org());
   }
 
   private static void validatePlay(Create r) {
@@ -358,7 +362,7 @@ public class CommunityController {
 
   private void validateMarketImage(UUID owner, UUID post, Create r) {
     if (r.imageId() == null) return;
-    var images = jdbc.queryForList("select id from market_images where id=? and owner_user_id=? for update", r.imageId(), owner);
+    var images = jdbc.queryForList("select id from market_images where id=? and owner_user_id=? and organization_id=? for update", r.imageId(), owner, org());
     var linked = jdbc.queryForList("select id from community_posts where market_image_id=?", UUID.class, r.imageId());
     if (!"PUBLIC".equals(visibility(r.visibility())) || images.isEmpty() || linked.stream().anyMatch(id -> !id.equals(post))) {
       throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_MARKET_IMAGE", "请选择本人新上传的商品图片");
@@ -371,11 +375,13 @@ public class CommunityController {
   }
 
   private boolean activeMember(UUID user) {
-    return jdbc.queryForList("select id from memberships where user_id=? and status='ACTIVE'", user).size() == 1;
+    if (OrganizationScope.current().legacy())
+      return jdbc.queryForList("select id from memberships where user_id=? and status='ACTIVE'", user).size() == 1;
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from org_memberships where organization_id=? and user_id=? and left_at is null)",Boolean.class,org(),user));
   }
 
   private void requireOwner(UUID id, UUID user, String type, String missingCode, String ownerCode) {
-    var rows = jdbc.queryForList("select author_user_id from community_posts where id=? and post_type=? and status<>'DELETED' for update", id, type);
+    var rows = jdbc.queryForList("select author_user_id from community_posts where id=? and post_type=? and status<>'DELETED' and organization_id=? for update", id, type, org());
     if (rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND, missingCode, "post not found");
     if (!user.equals(rows.getFirst().get("author_user_id"))) throw new BusinessException(HttpStatus.FORBIDDEN, ownerCode, "not post owner");
   }
@@ -410,6 +416,7 @@ public class CommunityController {
   private static String visibility(String value) {
     return "MEMBERS_ONLY".equals(value) ? "MEMBERS_ONLY" : "PUBLIC";
   }
+  private static UUID org() { return OrganizationScope.current().id(); }
 
   private static Timestamp sqlTimestamp(Instant value) {
     return value == null ? null : Timestamp.from(value);

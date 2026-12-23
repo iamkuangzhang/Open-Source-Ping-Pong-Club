@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { resolveOrganization, useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useAppStore } from '../../stores/app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -43,15 +46,35 @@ const emptyText = computed(() => ({
 const rank = computed(() => store.rating ? store.leaderboard.findIndex((item) => item.user_id === store.rating?.user_id) + 1 : 0)
 const latestAnnouncement = computed(() => store.announcements[0])
 
-onShow(() => {
+const retryCompetitions = () => store.loadCompetitions().catch(() => undefined)
+const retryLeaderboard = () => store.loadLeaderboard().catch(() => undefined)
+const retryAnnouncements = () => store.loadAnnouncements().catch(() => undefined)
+
+onShow(async () => {
   store.initApi()
-  void Promise.allSettled([store.loadCompetitions(), store.loadLeaderboard(), store.loadAnnouncements(),
-    store.signedIn ? store.loadPrivate() : Promise.resolve()])
+  const org = await resolveOrganization().catch(() => undefined)
+  if (!org) return
+  void Promise.allSettled([store.loadCompetitions(), store.loadLeaderboard(), store.loadPrivate(), store.loadAnnouncements()])
+})
+
+// Other members may publish or update a competition while this home is open.
+watch(legacyReady, (ready, _previous, stop) => {
+  if (!ready) return
+  let refreshing = false
+  const timer = setInterval(async () => {
+    if (refreshing || store.competitionsStatus === 'loading') return
+    // #ifdef H5
+    if (document.hidden) return
+    // #endif
+    refreshing = true
+    try { await store.loadCompetitions(true) } finally { refreshing = false }
+  }, 12000)
+  stop(() => clearInterval(timer))
 })
 </script>
 
 <template>
-  <view class="app-shell competition-home" data-root-view="/pages/competition/index">
+  <view v-if="legacyReady" class="app-shell competition-home" data-root-view="/pages/competition/index">
     <AppHeader branded title="比赛" subtitle="赛事、赛程与积分" action-icon="notification" action-label="通知中心" @action="store.signedIn ? go('/pages/community/notifications') : signInFor('/pages/community/notifications')" />
 
     <view class="segment" role="group" aria-label="赛事状态">
@@ -68,7 +91,7 @@ onShow(() => {
       <SectionHeader :title="sectionTitle" :action="store.canManage ? '创建赛事' : undefined" primary @action="go('/pages/competition/create')" />
       <view class="section-content competition-list">
         <LoadingState v-if="store.competitionsStatus === 'loading'" variant="list" text="正在加载赛事" :rows="2" />
-        <ErrorState v-else-if="store.competitionsStatus === 'error'" title="暂时无法加载赛事" description="请稍后重试，其他内容仍可查看" @retry="store.loadCompetitions()" />
+        <ErrorState v-else-if="store.competitionsStatus === 'error'" title="暂时无法加载赛事" description="请稍后重试，其他内容仍可查看" @retry="retryCompetitions" />
         <EmptyState v-else-if="!visible.length" :title="emptyText" :description="filter === 'ALL' ? '新赛事发布后会在这里显示。' : '可切换上方分类查看其他赛事。'" />
         <CompetitionCard v-for="item in visible" v-else :key="item.id" :item="item" :now="now" @open="go('/pages/competition/detail', { id: item.id })" />
         <button v-if="hasMoreFinished" class="history-link" @click="filter = 'FINISHED'"><text>查看全部已结束赛事</text><AppIcon name="chevron-right" size="sm" /></button>
@@ -79,7 +102,7 @@ onShow(() => {
       <SectionHeader title="积分榜" action="查看完整榜单" @action="go('/pages/rating/leaderboard')" />
       <view class="section-content leaderboard-panel">
         <LoadingState v-if="store.leaderboardStatus === 'loading'" variant="ranking" text="正在加载积分榜" :rows="3" />
-        <ErrorState v-else-if="store.leaderboardStatus === 'error'" title="暂时无法加载积分榜" description="请稍后重试" @retry="store.loadLeaderboard()" />
+        <ErrorState v-else-if="store.leaderboardStatus === 'error'" title="暂时无法加载积分榜" description="请稍后重试" @retry="retryLeaderboard" />
         <EmptyState v-else-if="store.leaderboardStatus === 'empty'" title="暂无积分排名" description="正式成员的积分排名会在这里显示。" />
         <view v-else class="ranking-list"><RatingRow v-for="(item, index) in store.leaderboard.slice(0, 3)" :key="item.user_id" :item="item" :rank="index + 1" /></view>
       </view>
@@ -89,7 +112,7 @@ onShow(() => {
       <SectionHeader title="最新公告" action="查看全部公告" @action="go('/pages/community/index')" />
       <view class="section-content">
         <LoadingState v-if="store.announcementsStatus === 'loading'" text="正在加载公告" />
-        <ErrorState v-else-if="store.announcementsStatus === 'error'" title="暂时无法加载公告" description="请稍后重试" @retry="store.loadAnnouncements()" />
+        <ErrorState v-else-if="store.announcementsStatus === 'error'" title="暂时无法加载公告" description="请稍后重试" @retry="retryAnnouncements" />
         <EmptyState v-else-if="store.announcementsStatus === 'empty'" title="暂无公告" icon="announcement" />
         <view v-else-if="latestAnnouncement" class="announcement-row" @click="go('/pages/community/announcement-detail', { id: latestAnnouncement.id })"><view class="announcement-copy"><text class="announcement-title">{{ latestAnnouncement.title }}</text><text class="announcement-meta">{{ formatDate(latestAnnouncement.created_at, false) }}</text></view><AppIcon name="chevron-right" size="sm" /></view>
       </view>
@@ -97,6 +120,7 @@ onShow(() => {
 
     <AppTabBar active="competition" />
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

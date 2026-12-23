@@ -49,8 +49,10 @@ public class UserService {
     AvatarImage publicAvatar(UUID id) {
         return jdbc.query("""
             select a.media_type,a.content from user_avatars a join user_profiles p on p.user_id=a.user_id
-            where a.id=? and p.avatar_url=?
-            """, (rs, i) -> new AvatarImage(rs.getString(1),rs.getBytes(2)), id,AVATAR_PATH + id).stream().findFirst().orElse(null);
+            where a.id=? and p.avatar_url=? and exists (
+              select 1 from competition_active_members m where m.user_id=a.user_id and m.organization_id=?)
+            """, (rs, i) -> new AvatarImage(rs.getString(1),rs.getBytes(2)), id,AVATAR_PATH + id,
+            org.opensourcepingpong.organization.OrganizationScope.current().id()).stream().findFirst().orElse(null);
     }
 
     private UserProfile lockProfile(UUID id) {
@@ -63,7 +65,12 @@ public class UserService {
     }
 
     private static UserView applyProfile(User user, UserProfile profile, UpdateProfileRequest r, String avatar) {
-        profile.update(r.nickname().trim(),r.realName(),avatar,r.college(),r.major(),r.grade(),r.bio());
+        // The current app edits public presentation only. Omitted legacy identity data stays intact.
+        profile.update(r.nickname().trim(),
+            r.realName() == null ? profile.getRealName() : r.realName(),
+            avatar, r.college() == null ? profile.getCollege() : r.college(),
+            r.major() == null ? profile.getMajor() : r.major(),
+            r.grade() == null ? profile.getGrade() : r.grade(), r.bio());
         return UserView.of(user,profile);
     }
 

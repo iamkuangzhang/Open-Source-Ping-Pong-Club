@@ -26,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Exercises the real HTTP handlers, permission checks, and PostgreSQL tables. */
 @SpringBootTest
+@org.springframework.context.annotation.Import(org.opensourcepingpong.organization.LegacyContractTestPolicy.class)
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 @Transactional
@@ -42,9 +43,10 @@ class MemberAdministrationIntegrationTest {
     void passwordChangeInvalidatesPreviouslyIssuedAccessAndRefresh() throws Exception {
         UUID user=signedUser("密码修改验收");
         String oldPassword=UUID.randomUUID().toString(), newPassword=UUID.randomUUID().toString();
-        jdbc.update("update users set password_hash=? where id=?",passwordEncoder.encode(oldPassword),user);
+        String email=account(user)+"@example.invalid";
+        jdbc.update("update users set password_hash=?,login_email=? where id=?",passwordEncoder.encode(oldPassword),email,user);
         var signed=mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsBytes(Map.of("account",account(user),"password",oldPassword))))
+            .content(json.writeValueAsBytes(Map.of("identifier",email,"password",oldPassword))))
             .andExpect(status().isOk()).andReturn().getResponse();
         var tokens=json.readTree(signed.getContentAsByteArray()).path("data");
         String bearer="Bearer "+tokens.path("accessToken").asText();
@@ -55,7 +57,7 @@ class MemberAdministrationIntegrationTest {
         mvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
             .content(json.writeValueAsBytes(Map.of("refreshToken",tokens.path("refreshToken").asText())))).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsBytes(Map.of("account",account(user),"password",newPassword))))
+            .content(json.writeValueAsBytes(Map.of("identifier",email,"password",newPassword))))
             .andExpect(status().isOk());
     }
 
@@ -137,8 +139,10 @@ class MemberAdministrationIntegrationTest {
         mvc.perform(get("/api/v1/admin/membership/applications").header("Authorization", bearer(reviewer)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data[*].studentNumber").isEmpty());
         mvc.perform(get(detail).header("Authorization", bearer(reviewer))).andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.studentNumber").value("QA-001"))
-            .andExpect(jsonPath("$.data.college").value("测试学院"))
+            .andExpect(jsonPath("$.data.nickname").value(nickname(applicant,"新球友")))
+            .andExpect(jsonPath("$.data.studentNumber").doesNotExist())
+            .andExpect(jsonPath("$.data.college").doesNotExist())
+            .andExpect(jsonPath("$.data.phone").doesNotExist())
             .andExpect(jsonPath("$.data.reason").value("参加训练"));
         change(advisor, applicant, List.of("MINISTER"), List.of("MEMBER")).andExpect(status().isNotFound());
         review(reviewer, application, "approve").andExpect(status().isOk());
@@ -369,9 +373,10 @@ class MemberAdministrationIntegrationTest {
         UUID user = UUID.randomUUID();
         jdbc.update("insert into users(id,account,password_hash,status) values (?,?,?,'NORMAL')",
             user, account(user), "unused-by-jwt-test");
-        jdbc.update("insert into user_profiles(user_id,nickname) values (?,?)", user, name);
+        jdbc.update("insert into user_profiles(user_id,nickname) values (?,?)", user, nickname(user,name));
         return user;
     }
+    private static String nickname(UUID user,String base) { return base+"-"+user.toString().substring(0,8); }
 
     private void grant(UUID user, RoleCode role) {
         jdbc.update("""
@@ -383,8 +388,7 @@ class MemberAdministrationIntegrationTest {
     private UUID apply(UUID applicant) throws Exception {
         var response = mvc.perform(post("/api/v1/membership/applications").header("Authorization", bearer(applicant))
             .contentType(MediaType.APPLICATION_JSON).content("""
-                {"realName":"验收申请人","studentNumber":"QA-001","college":"测试学院","major":"软件",
-                 "grade":"2026","phone":"13000000000","reason":"参加训练"}
+                {"realName":"验收申请人","reason":"参加训练"}
                 """)).andExpect(status().isOk()).andReturn().getResponse();
         return UUID.fromString(json.readTree(response.getContentAsString()).path("data").path("id").asText());
     }

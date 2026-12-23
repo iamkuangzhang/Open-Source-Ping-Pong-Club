@@ -2,7 +2,8 @@
 import { switchRoot } from '../utils/ui'
 
 type Tab = 'competition' | 'play' | 'community' | 'profile'
-defineProps<{ active: Tab }>()
+const props = defineProps<{ active: Tab; local?: boolean }>()
+const emit = defineEmits<{ select: [Tab] }>()
 
 const tabs: Array<{ key: Tab; label: string; path: string }> = [
   { key: 'competition', label: '比赛', path: '/pages/competition/index' },
@@ -11,10 +12,14 @@ const tabs: Array<{ key: Tab; label: string; path: string }> = [
   { key: 'profile', label: '我的', path: '/pages/profile/index' }
 ]
 const icon = (key: Tab) => `/static/icons/tabs/tab-${key}-96.png`
-function onTabKey(path: string, event: KeyboardEvent) {
+function openTab(tab: typeof tabs[number]) {
+  if (props.local) emit('select', tab.key)
+  else switchRoot(tab.path)
+}
+function onTabKey(tab: typeof tabs[number], event: KeyboardEvent) {
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
-  if (!event.repeat) switchRoot(path)
+  if (!event.repeat) openTab(tab)
 }
 </script>
 
@@ -26,7 +31,7 @@ function onTabKey(path: string, event: KeyboardEvent) {
       <component :is="'button'" v-for="tab in tabs" :key="tab.key" type="button"
         :class="['tab', { active: active === tab.key }]" :aria-label="tab.label"
         :aria-current="active === tab.key ? 'page' : undefined" :data-root-path="tab.path"
-        @click="switchRoot(tab.path)">
+        @click="openTab(tab)">
         <span class="tab-icon-wrap"><img class="tab-icon" :src="icon(tab.key)" alt="" draggable="false" /></span>
         <span>{{ tab.label }}</span>
       </component>
@@ -34,7 +39,7 @@ function onTabKey(path: string, event: KeyboardEvent) {
       <!-- #ifndef H5 -->
       <button v-for="tab in tabs" :key="tab.key" :class="['tab', { active: active === tab.key }]" role="button" tabindex="0"
         :aria-label="tab.label" :aria-current="active === tab.key ? 'page' : undefined" :data-root-path="tab.path"
-        @click="switchRoot(tab.path)" @keydown="onTabKey(tab.path, $event)">
+        @click="openTab(tab)" @keydown="onTabKey(tab, $event)">
         <view class="tab-icon-wrap"><image class="tab-icon" :src="icon(tab.key)" mode="aspectFit" /></view>
         <text>{{ tab.label }}</text>
       </button>

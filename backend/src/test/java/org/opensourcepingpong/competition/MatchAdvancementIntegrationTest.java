@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Propagation;
 
 /** Runs against the configured local PostgreSQL and rolls back every fixture. */
 @SpringBootTest
+@org.springframework.context.annotation.Import(org.opensourcepingpong.organization.LegacyContractTestPolicy.class)
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 @Transactional

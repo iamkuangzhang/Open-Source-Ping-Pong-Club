@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.AuthorizationService;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.opensourcepingpong.organization.Permission;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +26,7 @@ class ForumControllerTest {
 
   @Test
   void categoryPageOnlyIncludesPublishedPostsAndUsesStableOrdering() {
-    when(jdbc.queryForObject(contains("status='PUBLISHED' and category=?"), eq(Long.class), eq("训练")))
+    when(jdbc.queryForObject(contains("status='PUBLISHED' and organization_id=? and category=?"), eq(Long.class), eq(OrganizationScope.LEGACY_ID), eq("训练")))
         .thenReturn(21L);
 
     var page = forum.posts("训练", 2, 20).data();
@@ -33,7 +34,7 @@ class ForumControllerTest {
     assertEquals(21L, page.total());
     assertEquals(2L, page.pages());
     verify(jdbc).queryForList(contains("order by created_at desc, id desc limit ? offset ?"),
-        eq("训练"), eq(20), eq(20L));
+        eq(OrganizationScope.LEGACY_ID), eq("训练"), eq(20), eq(20L));
   }
 
   @Test
@@ -52,7 +53,7 @@ class ForumControllerTest {
     assertEquals("FORUM_POST_NOT_FOUND",
         assertThrows(BusinessException.class, () -> forum.comments(postId, 1, 20)).code());
     // Detail and comment list share the same visibility filter and both read without taking a row lock.
-    verify(jdbc, times(2)).queryForList(endsWith("where id=? and status='PUBLISHED'"), eq(postId));
+    verify(jdbc, times(2)).queryForList(endsWith("where id=? and status='PUBLISHED' and organization_id=?"), eq(postId), eq(OrganizationScope.LEGACY_ID));
     verify(jdbc, never()).queryForObject(contains("forum_comments"), eq(Long.class), any(Object[].class));
   }
 
@@ -84,8 +85,8 @@ class ForumControllerTest {
   @Test
   void myReportExposesReviewFieldsAndAbsenceReturnsNull() {
     UUID reportId = UUID.randomUUID();
-    when(jdbc.queryForList(contains("from forum_reports where post_id=? and reporter_user_id=?"),
-        eq(postId), eq(userId))).thenReturn(List.of(Map.of(
+    when(jdbc.queryForList(contains("where r.post_id=? and r.reporter_user_id=? and p.organization_id=?"),
+        eq(postId), eq(userId), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(Map.of(
         "id", reportId, "post_id", postId, "status", "HIDDEN",
         "review_note", "已核实", "reviewed_by", UUID.randomUUID())));
 
@@ -95,8 +96,8 @@ class ForumControllerTest {
     assertEquals("已核实", found.get("review_note"));
     assertTrue(found.containsKey("reviewed_by"));
 
-    when(jdbc.queryForList(contains("from forum_reports where post_id=? and reporter_user_id=?"),
-        eq(postId), eq(userId))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("where r.post_id=? and r.reporter_user_id=? and p.organization_id=?"),
+        eq(postId), eq(userId), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of());
     assertNull(forum.myReport(user, postId).data());
   }
 
@@ -112,7 +113,7 @@ class ForumControllerTest {
   @Test
   void moderatorCanHidePostAndLeaveAuditTrail() {
     UUID reportId = UUID.randomUUID();
-    when(jdbc.queryForList(contains("from forum_reports where id=? for update"), eq(reportId)))
+    when(jdbc.queryForList(contains("where r.id=? and p.organization_id=? for update"), eq(reportId), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("post_id", postId, "status", "PENDING")));
 
     forum.review(user, reportId, new ForumController.ReviewInput(ForumController.ReviewAction.HIDE, "已确认"));
@@ -136,9 +137,9 @@ class ForumControllerTest {
 
   @Test
   void reportSummaryCountsAllThreeStatuses() {
-    when(jdbc.queryForObject(contains("where status=?"), eq(Long.class), eq("PENDING"))).thenReturn(3L);
-    when(jdbc.queryForObject(contains("where status=?"), eq(Long.class), eq("HIDDEN"))).thenReturn(5L);
-    when(jdbc.queryForObject(contains("where status=?"), eq(Long.class), eq("DISMISSED"))).thenReturn(2L);
+    when(jdbc.queryForObject(contains("where r.status=? and p.organization_id=?"), eq(Long.class), eq("PENDING"), eq(OrganizationScope.LEGACY_ID))).thenReturn(3L);
+    when(jdbc.queryForObject(contains("where r.status=? and p.organization_id=?"), eq(Long.class), eq("HIDDEN"), eq(OrganizationScope.LEGACY_ID))).thenReturn(5L);
+    when(jdbc.queryForObject(contains("where r.status=? and p.organization_id=?"), eq(Long.class), eq("DISMISSED"), eq(OrganizationScope.LEGACY_ID))).thenReturn(2L);
 
     var summary = forum.reportSummary(user).data();
 
@@ -151,7 +152,7 @@ class ForumControllerTest {
   @Test
   void reviewedReportCannotBeReviewedAgain() {
     UUID reportId = UUID.randomUUID();
-    when(jdbc.queryForList(contains("from forum_reports where id=? for update"), eq(reportId)))
+    when(jdbc.queryForList(contains("where r.id=? and p.organization_id=? for update"), eq(reportId), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("post_id", postId, "status", "HIDDEN")));
 
     assertEquals("FORUM_REPORT_ALREADY_REVIEWED", assertThrows(BusinessException.class,
@@ -162,18 +163,18 @@ class ForumControllerTest {
 
   @Test
   void publicCommentListReadsPostWithoutExclusiveRowLock() {
-    when(jdbc.queryForList(contains("from forum_posts where id=? and status='PUBLISHED'"), eq(postId)))
+    when(jdbc.queryForList(contains("from forum_posts where id=? and status='PUBLISHED' and organization_id=?"), eq(postId), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("author_user_id", userId)));
     when(jdbc.queryForObject(contains("from forum_comments"), eq(Long.class), any(Object[].class))).thenReturn(0L);
 
     forum.comments(postId, 1, 20);
 
-    verify(jdbc, never()).queryForList(contains("for update"), eq(postId));
-    verify(jdbc).queryForList(contains("from forum_posts where id=? and status='PUBLISHED'"), eq(postId));
+    verify(jdbc, never()).queryForList(contains("for update"), eq(postId), eq(OrganizationScope.LEGACY_ID));
+    verify(jdbc).queryForList(contains("from forum_posts where id=? and status='PUBLISHED' and organization_id=?"), eq(postId), eq(OrganizationScope.LEGACY_ID));
   }
 
   private void publishedPost(UUID author) {
-    when(jdbc.queryForList(contains("status='PUBLISHED' for update"), eq(postId)))
+    when(jdbc.queryForList(contains("status='PUBLISHED' and organization_id=? for update"), eq(postId), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("author_user_id", author)));
   }
 }

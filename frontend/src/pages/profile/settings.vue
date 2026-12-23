@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -6,7 +9,9 @@ import AppIcon from '../../components/AppIcon.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import { useAppStore } from '../../stores/app'
 import { api } from '../../services/api'
-import { go, switchRoot } from '../../utils/ui'
+import { entryReplace, loginPath } from '../../services/organizationEntry'
+import { go } from '../../utils/ui'
+import { contactsPath } from '../../services/contactCodes'
 
 const store = useAppStore()
 const busy = ref(false)
@@ -22,7 +27,7 @@ async function logout() {
     if (!confirm) return
     // Revoke the session without waiting on an unavailable server to update the UI.
     void store.logout()
-    switchRoot('/pages/profile/index')
+    entryReplace(loginPath)
   } finally { busy.value = false }
 }
 
@@ -46,14 +51,15 @@ async function changePassword() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="账号设置" backable />
     <EmptyState v-if="!store.signedIn" title="请先登录" action="去登录" @action="go('/pages/auth/login')" />
     <view v-else class="menu-list">
       <button class="settings-row" @click="go('/pages/profile/edit')">
-        <view><text class="row-title">个人资料</text><text v-if="store.me?.account" class="row-meta">{{ store.me.account }}</text></view>
+        <view><text class="row-title">个人资料</text></view>
         <AppIcon name="chevron-right" />
       </button>
+      <button class="settings-row" @click="go(contactsPath)"><view><text class="row-title">手机与邮箱</text><text class="row-meta">管理登录和找回密码方式</text></view><AppIcon name="chevron-right" /></button>
       <button class="settings-row" :disabled="busy" @click="changing=!changing"><view><text class="row-title">修改密码</text><text class="row-meta">修改后，已登录的设备需要重新登录</text></view><AppIcon name="chevron-right" /></button>
       <view v-if="changing" class="password-form">
         <view class="field"><text class="field-label">当前密码</text><input v-model="password.currentPassword" class="input" password :disabled="busy" placeholder-class="form-placeholder" placeholder="输入当前密码" /></view>
@@ -65,6 +71,7 @@ async function changePassword() {
       <button class="settings-row sign-out" :disabled="busy" @click="logout">退出登录</button>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

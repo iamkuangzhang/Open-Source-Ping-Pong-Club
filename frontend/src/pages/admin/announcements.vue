@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { onMounted, reactive, ref } from 'vue'
 import AppHeader from '../../components/AppHeader.vue'
@@ -68,15 +71,15 @@ async function perform(action: 'save' | 'pin' | 'delete') {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="公告管理" backable />
     <view v-if="notice" class="notice notice-success">{{ notice }}</view>
     <template v-if="editing">
       <button class="btn btn-secondary back-list" :disabled="busy" @click="editing = false">返回公告列表</button>
       <view class="surface editable">
         <text class="section-title">{{ current ? '编辑公告' : '发布公告' }}</text>
-        <view class="field"><text class="field-label">标题</text><input v-model="form.title" class="input" :maxlength="160" placeholder-class="form-placeholder" placeholder="例如：周末场地调整通知" /></view>
-        <view class="field"><text class="field-label">正文</text><textarea v-model="form.content" class="textarea" :maxlength="5000" placeholder-class="form-placeholder" placeholder="写明时间、地点和需要球友注意的事项" /></view>
+        <view class="field"><text class="field-label">标题</text><input aria-label="公告标题" v-model="form.title" class="input" :maxlength="160" placeholder-class="form-placeholder" placeholder="例如：周末场地调整通知" /></view>
+        <view class="field"><text class="field-label">正文</text><textarea aria-label="公告正文" v-model="form.content" class="textarea" :maxlength="5000" placeholder-class="form-placeholder" placeholder="写明时间、地点和需要球友注意的事项" /></view>
         <view class="field">
           <text class="field-label">可见范围</text>
           <view class="segment" role="group" aria-label="公告可见范围">
@@ -107,6 +110,7 @@ async function perform(action: 'save' | 'pin' | 'delete') {
       </template>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

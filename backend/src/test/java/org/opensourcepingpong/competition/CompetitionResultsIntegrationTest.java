@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@org.springframework.context.annotation.Import(org.opensourcepingpong.organization.LegacyContractTestPolicy.class)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
@@ -381,7 +382,7 @@ class CompetitionResultsIntegrationTest {
                 .andExpect(jsonPath("$.data[0].result_type").value("BYE"))
                 .andExpect(jsonPath("$.data[0].next_match_id").value(next.toString()))
                 .andExpect(jsonPath("$.data[1].player_a_user_id").doesNotExist())
-                .andExpect(jsonPath("$.data[1].player_b_name").value("测试选手"))
+                .andExpect(jsonPath("$.data[1].player_b_name").value(testNickname(b)))
                 .andExpect(jsonPath("$.data[1].result_type").doesNotExist()).andReturn().getResponse().getContentAsString();
             for (String privateValue : List.of("私密资料姓名","考试实名","009902")) assertFalse(body.contains(privateValue));
         }
@@ -414,13 +415,14 @@ class CompetitionResultsIntegrationTest {
         UUID id=UUID.randomUUID();
         String account="qa_res_"+id.toString().substring(0,8);
         jdbc.update("insert into users(id,account,password_hash,status) values (?,?,?,'NORMAL')",id,account,"unused");
-        jdbc.update("insert into user_profiles(user_id,nickname) values (?,?)",id,"测试选手");
+        jdbc.update("insert into user_profiles(user_id,nickname) values (?,?)",id,testNickname(id));
         if (role!=RoleCode.NONE) jdbc.update("""
             insert into user_organization_roles(id,user_id,role_id,granted_by,granted_at)
             select ?,?,id,?,now() from organization_roles where code=?
             """,UUID.randomUUID(),id,id,role.name());
         return new UsernamePasswordAuthenticationToken(new AuthPrincipal(id,account),null,List.of());
     }
+    private static String testNickname(UUID id) { return "测试选手-"+id.toString().substring(0,8); }
     private UUID tournament(UUID operator,String format,String type,String status) {
         UUID id=UUID.randomUUID();
         jdbc.update("""

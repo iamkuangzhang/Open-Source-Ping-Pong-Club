@@ -10,6 +10,12 @@ public class AuthorizationService {
     public Set<RoleCode> roles(UUID user) { return roles.activeCodes(user); }
 
     public boolean allows(UUID user, Permission permission) {
+        var scope = OrganizationScope.current();
+        if (!scope.legacy()) return scope.managesCompetitions() && switch (permission) {
+            case COMPETITION_CREATE, COMPETITION_MANAGE, MATCH_SCORE_EDIT, COMPETITION_FINALIZE,
+                ANNOUNCEMENT_MANAGE, FORUM_MODERATE, MEMBERSHIP_REVIEW -> true;
+            default -> false;
+        };
         return allows(roles(user), permission);
     }
 

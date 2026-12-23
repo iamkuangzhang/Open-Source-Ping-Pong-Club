@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@org.springframework.context.annotation.Import(org.opensourcepingpong.organization.LegacyContractTestPolicy.class)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
@@ -38,6 +39,8 @@ class UserAvatarIntegrationTest {
 
     @Test void authenticatedAlbumImageAndProfileSaveTogetherAndReplaceOnlyTheOwnersAvatar() throws Exception {
         UUID owner=user(), other=user();
+        jdbc.update("insert into memberships(id,user_id,member_number,status,joined_at) values(?,?,?,'ACTIVE',now())",
+            UUID.randomUUID(),owner,nickname(owner));
         var image=new MockMultipartFile("file","avatar.png","image/png",PNG);
         mvc.perform(multipart(PATH).file(image).param("nickname","New name")).andExpect(status().isUnauthorized());
         String first=save(owner,image,"New name","New bio");
@@ -55,7 +58,7 @@ class UserAvatarIntegrationTest {
         mvc.perform(get("/api/v1"+first)).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1"+replacement)).andExpect(status().isOk());
         assertEquals(1,jdbc.queryForObject("select count(*) from user_avatars where user_id=?",Integer.class,owner));
-        assertEquals("Existing",jdbc.queryForObject("select nickname from user_profiles where user_id=?",String.class,other));
+        assertEquals(nickname(other),jdbc.queryForObject("select nickname from user_profiles where user_id=?",String.class,other));
     }
 
     @Test void invalidImageOrProfileDoesNotChangeEitherAvatarOrNickname() throws Exception {
@@ -68,8 +71,30 @@ class UserAvatarIntegrationTest {
         var oversized=new MockMultipartFile("file","large.png","image/png",new byte[3*1024*1024+1]);
         mvc.perform(multipart(PATH).file(oversized).with(as(id)).param("nickname","Rejected"))
             .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("INVALID_AVATAR"));
-        assertEquals("Existing",jdbc.queryForObject("select nickname from user_profiles where user_id=?",String.class,id));
+        assertEquals(nickname(id),jdbc.queryForObject("select nickname from user_profiles where user_id=?",String.class,id));
         assertEquals(0,jdbc.queryForObject("select count(*) from user_avatars where user_id=?",Integer.class,id));
+    }
+
+    @Test void editingPublicProfileDoesNotClearHistoricalIdentityFields() throws Exception {
+        UUID id = user();
+        jdbc.update("update user_profiles set real_name=?, college=?, major=?, grade=? where user_id=?",
+            "Historical name", "Historical college", "Historical major", "Historical grade", id);
+
+        mvc.perform(put("/api/v1/users/me").with(as(id)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"nickname\":\"Text only\",\"bio\":\"Keep playing\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.nickname").value("Text only"))
+            .andExpect(jsonPath("$.data.bio").value("Keep playing"));
+        entities.flush();
+        assertLegacyIdentity(id);
+
+        save(id, new MockMultipartFile("file", "avatar.png", "image/png", PNG), "With photo", "");
+        assertLegacyIdentity(id);
+    }
+
+    private void assertLegacyIdentity(UUID id) {
+        assertEquals(java.util.Map.of("real_name", "Historical name", "college", "Historical college",
+            "major", "Historical major", "grade", "Historical grade"),
+            jdbc.queryForMap("select real_name, college, major, grade from user_profiles where user_id=?", id));
     }
 
     private String save(UUID id, MockMultipartFile image,String name,String bio) throws Exception {
@@ -82,9 +107,10 @@ class UserAvatarIntegrationTest {
     private UUID user() {
         UUID id=UUID.randomUUID();
         jdbc.update("insert into users(id,account,password_hash,status) values (?,?,?,'NORMAL')",id,"avatar_"+id.toString().substring(0,12),"unused-by-test");
-        jdbc.update("insert into user_profiles(user_id,nickname) values (?,?)",id,"Existing");
+        jdbc.update("insert into user_profiles(user_id,nickname) values (?,?)",id,nickname(id));
         return id;
     }
+    private static String nickname(UUID id) { return "Existing-"+id.toString().substring(0,8); }
 
     private RequestPostProcessor as(UUID id) {
         return authentication(new UsernamePasswordAuthenticationToken(new AuthPrincipal(id,"qa_avatar"),null,List.of()));
