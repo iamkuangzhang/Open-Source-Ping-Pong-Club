@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
@@ -121,7 +124,7 @@ async function retry() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="参赛名单" :subtitle="detail?.title || '正在加载赛事'" backable />
 
     <ErrorState
@@ -205,6 +208,7 @@ async function retry() {
       </view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

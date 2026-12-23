@@ -1,6 +1,7 @@
 package org.opensourcepingpong.rating;
 
 import java.util.*;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.opensourcepingpong.rating.domain.RatingCalculator;
 import org.opensourcepingpong.rating.domain.Winner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,15 +13,21 @@ import org.springframework.transaction.annotation.Transactional;
 public class RatingLedgerReplayService {
   private static final String REPLAY_QUERY =
       "select l.id,l.source_type,l.match_id,l.rating_delta,l.rating_after,l.result,o.rating_before opponent_before"
-      + " from rating_ledger l left join rating_ledger o on o.match_id=l.match_id and o.user_id=l.opponent_user_id"
-      + " where l.user_id=? order by l.created_at asc,l.id asc";
+      + " from rating_ledger l left join rating_ledger o on o.match_id=l.match_id and o.user_id=l.opponent_user_id and o.organization_id=l.organization_id"
+      + " where l.user_id=? and l.organization_id=? order by l.created_at asc,l.stage_order asc nulls first,"
+      + "l.round_number asc nulls first,l.match_number asc nulls first,l.id asc";
 
   private final JdbcTemplate jdbc;
   public RatingLedgerReplayService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
   @Transactional(readOnly = true)
   public int rebuildRating(UUID userId) {
-    var rows = jdbc.queryForList(REPLAY_QUERY, userId);
+    return rebuildRating(OrganizationScope.current().id(),userId);
+  }
+
+  @Transactional(readOnly = true)
+  public int rebuildRating(UUID organization, UUID userId) {
+    var rows = jdbc.queryForList(REPLAY_QUERY, userId, organization);
     int running = 1400;
     boolean initialSeen = false;
     Set<UUID> replayedMatches = new HashSet<>();

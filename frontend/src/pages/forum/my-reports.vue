@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -37,7 +40,7 @@ onShow(() => { store.initApi(); void load() })
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="我的举报" subtitle="查看提交记录和处理结果" backable />
     <EmptyState v-if="!store.signedIn" title="登录后查看举报记录" action="登录" @action="signInFor()" />
     <template v-else>
@@ -56,6 +59,7 @@ onShow(() => { store.initApi(); void load() })
       <button v-else-if="page < pages" class="btn btn-text btn-block" :disabled="busy" @click="load(page + 1)">查看更多</button>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

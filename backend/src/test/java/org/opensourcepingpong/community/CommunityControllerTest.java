@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.AuthorizationService;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.opensourcepingpong.organization.Permission;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,27 +40,27 @@ class CommunityControllerTest {
 
   @Test
   void anonymousAnnouncementListOnlyAsksForPublicVisibility() {
-    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(false))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(false), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of());
 
     controller.announcements(null);
 
-    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(false));
+    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(false), eq(OrganizationScope.LEGACY_ID));
   }
 
   @Test
   void activeMemberAnnouncementListCanSeeMembersOnly() {
     when(jdbc.queryForList(startsWith("select id from memberships"), eq(user))).thenReturn(List.of(Map.of("id", UUID.randomUUID())));
-    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(true))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(true), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of());
 
     controller.announcements(principal);
 
-    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(true));
+    verify(jdbc).queryForList(contains("p.visibility='PUBLIC'"), eq("ANNOUNCEMENT"), eq(true), eq(OrganizationScope.LEGACY_ID));
   }
 
   @Test
   void playPostCannotExceedCapacityOrJoinTwice() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select id,post_type,status"), eq(post))).thenReturn(List.of(playPost(post, 1)));
+    when(jdbc.queryForList(startsWith("select id,post_type,status"), eq(post), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(playPost(post, 1)));
     when(jdbc.queryForObject(startsWith("select count(*)"), eq(Integer.class), eq(post))).thenReturn(1);
     assertEquals("PLAY_POST_FULL", assertThrows(BusinessException.class, () -> controller.joinPlayPost(principal, post)).code());
 
@@ -89,7 +90,7 @@ class CommunityControllerTest {
   @Test
   void leavingPlayPostReleasesCurrentUsersPlace() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select id from community_posts where id=?"), eq(post)))
+    when(jdbc.queryForList(startsWith("select id from community_posts where id=?"), eq(post), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("id", post)));
     when(jdbc.update(startsWith("delete from meetup_participants"), eq(post), eq(user))).thenReturn(1);
 
@@ -101,7 +102,7 @@ class CommunityControllerTest {
   @Test
   void leavingNonMeetupPostIsRejectedBeforeDeletingParticipants() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select id from community_posts where id=?"), eq(post)))
+    when(jdbc.queryForList(startsWith("select id from community_posts where id=?"), eq(post), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of());
 
     var error = assertThrows(BusinessException.class, () -> controller.leavePlayPost(principal, post));
@@ -114,7 +115,7 @@ class CommunityControllerTest {
   @Test
   void onlyMarketPostOwnerCanMarkSold() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MARKETPLACE")))
+    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MARKETPLACE"), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("author_user_id", UUID.randomUUID())));
 
     assertEquals("MARKET_POST_NOT_OWNER", assertThrows(BusinessException.class, () -> controller.markSold(principal, post)).code());
@@ -124,17 +125,18 @@ class CommunityControllerTest {
 
   @Test
   void readAllNotificationsMarksOnlyCurrentUserNotifications() {
-    when(jdbc.update(startsWith("update notifications set read_at"), any(Timestamp.class), eq(user))).thenReturn(2);
+    var scope = org.opensourcepingpong.organization.OrganizationScope.LEGACY_ID;
+    when(jdbc.update(startsWith("update notifications set read_at"), any(Timestamp.class), eq(user), eq(scope))).thenReturn(2);
 
     controller.readAll(principal);
 
-    verify(jdbc).update(startsWith("update notifications set read_at"), any(Timestamp.class), eq(user));
+    verify(jdbc).update(startsWith("update notifications set read_at"), any(Timestamp.class), eq(user), eq(scope));
   }
 
   @Test
   void playPostCapacityCannotDropBelowJoinedParticipants() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MEETUP")))
+    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MEETUP"), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("author_user_id", user)));
     when(jdbc.queryForObject(startsWith("select count(*) from meetup_participants"), eq(Integer.class), eq(post)))
         .thenReturn(2);
@@ -149,7 +151,7 @@ class CommunityControllerTest {
   @Test
   void playPostCapacityCanBeRaisedAboveJoinedParticipants() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MEETUP")))
+    when(jdbc.queryForList(startsWith("select author_user_id"), eq(post), eq("MEETUP"), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("author_user_id", user)));
     when(jdbc.queryForObject(startsWith("select count(*) from meetup_participants"), eq(Integer.class), eq(post)))
         .thenReturn(2);
@@ -163,12 +165,12 @@ class CommunityControllerTest {
   @Test
   void communityPostDetailAppliesSameLifecycleFilterAsList() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(contains("p.status<>'DELETED'"), eq(post), eq("MEETUP"))).thenReturn(List.of());
+    when(jdbc.queryForList(contains("p.status<>'DELETED'"), eq(post), eq("MEETUP"), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of());
 
     var error = assertThrows(BusinessException.class, () -> controller.playDetail(null, post));
 
     assertEquals("COMMUNITY_POST_NOT_FOUND", error.code());
-    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post), eq("MEETUP"));
+    verify(jdbc).queryForList(contains("p.expires_at>current_timestamp"), eq(post), eq("MEETUP"), eq(OrganizationScope.LEGACY_ID));
   }
 
   @Test
@@ -186,7 +188,7 @@ class CommunityControllerTest {
   @Test
   void marketPostUpdateRejectsInvertedRatingRangeBeforeWriting() {
     UUID post = UUID.randomUUID();
-    when(jdbc.queryForList(contains("status<>'DELETED' for update"), eq(post), eq("MARKETPLACE")))
+    when(jdbc.queryForList(contains("status<>'DELETED' and organization_id=? for update"), eq(post), eq("MARKETPLACE"), eq(OrganizationScope.LEGACY_ID)))
         .thenReturn(List.of(Map.of("author_user_id", user)));
     var request = new CommunityController.Create("闲置球拍", "九成新", "PUBLIC", null, null, null,
         "球馆", "微信联系", "100", 1500, 1200, null);

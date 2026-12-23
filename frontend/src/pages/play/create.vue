@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -73,15 +76,15 @@ async function submit(){
 </script>
 
 <template>
-  <view class="app-shell no-tabs form-page">
+  <view v-if="legacyReady" class="app-shell no-tabs form-page">
     <AppHeader :title="id ? '编辑约球' : '发起约球'" backable />
     <ErrorState v-if="!store.signedIn" title="登录后发起约球" retry="去登录" @retry="signInFor('/pages/play/create')" />
     <LoadingState v-else-if="loading" text="正在读取约球安排" />
     <ErrorState v-else-if="failed" title="无法打开约球" :description="error" @retry="load" />
     <view v-else>
-      <view class="field"><text class="field-label">标题</text><input v-model="form.title" class="input" maxlength="120" placeholder-class="form-placeholder" placeholder="例如：周五晚体育馆单打练习" /></view>
+      <view class="field"><text class="field-label">标题</text><input aria-label="标题" v-model="form.title" class="input" maxlength="120" placeholder-class="form-placeholder" placeholder="例如：周五晚体育馆单打练习" /></view>
       <BeijingDateTimeField class="field" label="开始时间" v-model:date="form.date" v-model:time="form.time" :disabled="busy" :error="timeError" />
-      <view class="field"><text class="field-label">地点</text><input v-model="form.location" class="input" maxlength="200" placeholder-class="form-placeholder" placeholder="例如：体育馆三楼 2 号台" /></view>
+      <view class="field"><text class="field-label">地点</text><input aria-label="地点" v-model="form.location" class="input" maxlength="200" placeholder-class="form-placeholder" placeholder="例如：体育馆三楼 2 号台" /></view>
       <view class="field"><text class="field-label">参与名额</text><input v-model.number="form.count" class="input" type="number" placeholder-class="form-placeholder" placeholder="例如：4" /><text class="row-meta">发起人加入后也占一个名额。</text></view>
       <view class="field">
         <text class="field-label">建议积分（选填）</text>
@@ -89,11 +92,12 @@ async function submit(){
         <text class="row-meta">用于参考，不限制球友加入。</text>
       </view>
       <view class="field"><text class="field-label">说明（选填）</text><textarea v-model="form.content" class="textarea" maxlength="3000" placeholder-class="form-placeholder" placeholder="补充器材、打法或其他安排" /></view>
-      <view class="field"><text class="field-label">联系方式</text><input v-model="form.contact" class="input" maxlength="120" placeholder-class="form-placeholder" placeholder="输入手机号或其他联系方式" /><text class="row-meta">仅发起人和已加入的球友可见。</text></view>
+      <view class="field"><text class="field-label">联系方式</text><input aria-label="联系方式" v-model="form.contact" class="input" maxlength="120" placeholder-class="form-placeholder" placeholder="输入手机号或其他联系方式" /><text class="row-meta">仅发起人和已加入的球友可见。</text></view>
       <view v-if="error" class="notice notice-error" role="alert">{{ error }}</view>
       <BottomAction><button class="btn btn-primary btn-block" :disabled="busy" @click="submit">{{ busy ? '正在保存…' : id ? '保存约球安排' : '发布约球' }}</button></BottomAction>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 <style scoped>
 .form-page { padding-bottom: 6.5rem; }

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -50,7 +53,7 @@ function retry() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="积分榜" subtitle="正式成员积分排名" backable />
     <view class="find">
       <input v-model="query" class="input" maxlength="40" confirm-type="search" placeholder-class="form-placeholder" placeholder="按昵称查找球友" @confirm="load(1,query.trim())" />
@@ -67,6 +70,7 @@ function retry() {
     </view>
     <button v-if="more && !failedRequest" class="btn btn-secondary btn-block more" :disabled="loading" @click="load(page+1)">{{ loading ? '加载中…' : '加载更多' }}</button>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 <style scoped>
 .find { display:flex; gap:.625rem; align-items:center; }

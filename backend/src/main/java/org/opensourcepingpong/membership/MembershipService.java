@@ -9,7 +9,7 @@ import java.util.*; import org.opensourcepingpong.common.api.BusinessException; 
         throw new BusinessException(HttpStatus.CONFLICT,"MEMBERSHIP_ALREADY_ACTIVE","已是正式成员");
     }
     if(apps.existsByUserIdAndStatus(user,ApplicationStatus.PENDING))throw new BusinessException(HttpStatus.CONFLICT,"MEMBERSHIP_APPLICATION_EXISTS","已有待审核申请");
-    return view(apps.save(new MembershipApplication(user,r.realName(),r.studentNumber(),r.college(),r.major(),r.grade(),r.phone(),r.reason())));
+    return view(apps.save(new MembershipApplication(user,r.realName().strip(),null,null,null,null,null,r.reason())));
  }
  public ApplicationView mine(UUID user){return apps.findFirstByUserIdOrderByCreatedAtDescIdDesc(user).map(this::view).orElseThrow(()->new BusinessException(HttpStatus.NOT_FOUND,"MEMBERSHIP_APPLICATION_NOT_FOUND","暂无申请"));}
  public List<ApplicationView> pending(UUID user){auth.require(user,Permission.MEMBERSHIP_REVIEW);return apps.findByStatusOrderByCreatedAtAsc(ApplicationStatus.PENDING).stream().map(this::view).toList();}
@@ -46,16 +46,11 @@ import java.util.*; import org.opensourcepingpong.common.api.BusinessException; 
  public ApplicationDetail detail(UUID reviewer, UUID id) {
     auth.require(reviewer, Permission.MEMBERSHIP_REVIEW);
     return jdbc.query("""
-        select a.id,a.real_name,a.student_number,a.college,a.major,a.grade,a.phone,a.reason,a.status,
-               a.review_comment,a.created_at,a.reviewed_at,
-               exists(select 1 from membership_applications b join memberships m on m.user_id=b.user_id
-                 where b.user_id<>a.user_id and b.status='APPROVED' and m.status='ACTIVE'
-                   and lower(btrim(b.student_number))=lower(btrim(a.student_number))) duplicate_student_number
-        from membership_applications a where a.id=?
+        select a.id,a.real_name,p.nickname,a.reason,a.status,a.review_comment,a.created_at,a.reviewed_at
+        from membership_applications a left join user_profiles p on p.user_id=a.user_id where a.id=?
         """, (rs, row) -> new ApplicationDetail(rs.getObject("id", UUID.class), rs.getString("real_name"),
-            rs.getString("student_number"), rs.getString("college"), rs.getString("major"), rs.getString("grade"),
-            rs.getString("phone"), rs.getString("reason"), rs.getString("status"), rs.getString("review_comment"),
-            timestamp(rs.getTimestamp("created_at")), timestamp(rs.getTimestamp("reviewed_at")), rs.getBoolean("duplicate_student_number")), id)
+            rs.getString("nickname"), rs.getString("reason"), rs.getString("status"), rs.getString("review_comment"),
+            timestamp(rs.getTimestamp("created_at")), timestamp(rs.getTimestamp("reviewed_at"))), id)
         .stream().findFirst().orElseThrow(MembershipService::missing);
  }
 
@@ -88,12 +83,12 @@ import java.util.*; import org.opensourcepingpong.common.api.BusinessException; 
  }
 
  private static java.time.Instant timestamp(java.sql.Timestamp value) { return value == null ? null : value.toInstant(); }
- public record ApplicationDetail(UUID id, String realName, String studentNumber, String college, String major,
-     String grade, String phone, String reason, String status, String reviewComment,
-     java.time.Instant createdAt, java.time.Instant reviewedAt, boolean duplicateStudentNumber) {}
+ public record ApplicationDetail(UUID id, String realName, String nickname, String reason, String status, String reviewComment,
+     java.time.Instant createdAt, java.time.Instant reviewedAt) {}
  private void createReviewNotification(UUID user,UUID application,boolean approved,String comment){String title=approved?"入会申请已通过":"入会申请未通过";String content=comment==null||comment.isBlank()?title:title+"："+comment;jdbc.update("insert into notifications(id,user_id,notification_type,title,content,related_type,related_id) values(?,?,?,?,?,'MEMBERSHIP',?)",UUID.randomUUID(),user,"MEMBERSHIP_REVIEW",title,content,application);}
  private ApplicationView view(MembershipApplication a){return new ApplicationView(a.getId(),a.getUserId(),a.getStatus().name(),a.getRealName(),a.getCreatedAt(),a.getReviewedAt(),a.getReviewComment());}
- public record ApplyRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=40) String realName,@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=40) String studentNumber,@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=100) String college,@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=100) String major,@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=40) String grade,@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=30) String phone,@jakarta.validation.constraints.Size(max=500) String reason){}
+ public record ApplyRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=40) String realName,
+     @jakarta.validation.constraints.Size(max=500) String reason){}
  public record ApplicationView(UUID id, UUID userId, String status, String realName,
      java.time.Instant createdAt, java.time.Instant reviewedAt, String reviewComment) {}
 }

@@ -14,7 +14,7 @@
 
 ## 项目简介
 
-**开源乓协** 是一个面向校园乒乓球活动管理与交流场景的跨平台应用，围绕 **比赛、约球、社区、成员服务与积分体系** 提供完整的移动端体验。
+**开源乓协** 是一个面向学校、公司和乒乓球俱乐部的跨平台活动工具。注册后可以创建或申请加入组织；比赛、约球、社区和积分各自保留在所属组织中。
 
 项目采用前后端分离架构，前端基于 `uni-app + Vue 3 + TypeScript`，后端基于 `Spring Boot + PostgreSQL + Redis`，支持 H5、微信小程序与 App 多端构建。
 
@@ -33,8 +33,8 @@
 | 比赛 | 赛事浏览、报名与退出、单淘汰 / 循环赛编排、比分录入、自动晋级、赛果确认 |
 | 积分 | 正式成员积分账户、积分流水、积分榜、赛事结算与幂等保护 |
 | 约球 | 发起约球、加入 / 退出、人数限制、状态管理 |
-| 社区 | 公告、校园二手信息、通知中心 |
-| 成员 | 入会申请、成员审核、组织角色、动态身份二维码与公开验证 |
+| 社区 | 组织公告、论坛、二手器材、通知中心 |
+| 成员 | 入会申请、成员审核、会长 / 管理员 / 成员、组织内动态身份核验 |
 | 个人中心 | 个人资料、我的比赛、我的约球、我的发布、成员身份与通知 |
 | 管理 | 成员审核、赛事管理、公告管理及权限控制 |
 
@@ -120,17 +120,10 @@ npm run dev:h5 -- --host 127.0.0.1 --port 5176
 ```powershell
 backend\mvnw.cmd test
 backend\mvnw.cmd package
-
-powershell -ExecutionPolicy Bypass -File scripts\e2e-v1-local.ps1
-powershell -ExecutionPolicy Bypass -File scripts\verify-play-post-local.ps1
-powershell -ExecutionPolicy Bypass -File scripts\verify-community-release-local.ps1
-powershell -ExecutionPolicy Bypass -File scripts\verify-hardening-local.ps1
+node --test scripts/*.test.mjs
 ```
 
-E2E 与 QA 数据使用明确测试前缀，验证脚本不会删除来源不明的数据。
-产品回归脚本 `verify-hardening-local.ps1` 使用已构建的后端包和 `backend/.env.local`，
-在本机临时 PostgreSQL Schema 中从零运行 Flyway、检查 PostgreSQL / Redis 健康并实跑 HTTP 流程。
-脚本结束后只清理它本次创建的 Schema。不用在日常使用的数据库 Schema 中生成演示记录。
+现行的浏览器回归步骤见 [多组织改造 · 浏览器回归](docs/MULTI_ORGANIZATION.md#浏览器回归)。该流程在独立 PostgreSQL Schema 和 Redis 逻辑库验证手机号注册、角色、赛事与社区。不在日常使用的 Schema 中生成验收数据。旧版以用户名注册的 PowerShell 验收脚本保留作历史参考，不适用于当前版本。
 
 ## 前端构建
 
@@ -144,7 +137,7 @@ npm run build:app
 
 微信小程序构建产物可导入微信开发者工具进行调试与上传。
 
-> 微信小程序正式发布仍需有效 AppID / 开发者账号；Android 正式发布仍需签名证书和 HBuilderX 发布环境。
+线上 H5 使用同源 `/api/v1`。微信小程序与 App 正式构建前须配置 `VITE_API_BASE_URL=https://你的线上域名/api/v1`；未配置时构建中的本机地址仅适用于本机联调。微信小程序还需有效 AppID、开发者账号及已配置的请求和文件传输域名；Android 还需发布签名。构建成功不代表已在设备或生产环境验收。
 
 ## 版本状态
 
@@ -156,6 +149,7 @@ V1.0.0 已完成本地 Release Candidate 核心验收，包括后端测试、赛
 
 - `RELEASE_NOTES_V1.0.0.md`
 - `RELEASE_CHECKLIST_V1.0.0.md`
+- [多组织版本上线检查](docs/MULTI_ORGANIZATION_RELEASE.md)
 
 ## 项目团队
 

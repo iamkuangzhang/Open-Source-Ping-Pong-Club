@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -9,7 +12,8 @@ import { roleName, type RoleCode } from '../../services/memberAdmin'
 import { formatDate } from '../../utils/ui'
 
 const token = ref('')
-const result = ref<{ name: string | null; memberNumber: string; role: RoleCode; status: string; verifiedAt: string } | null>(null)
+const result = ref<{ name: string | null; nickname?: string; organizationName?: string; memberNumber: string;
+  role: RoleCode | 'ADMIN'; status: string; verifiedAt: string } | null>(null)
 const error = ref('')
 const loading = ref(false)
 function clear() { result.value = null; token.value = ''; error.value = '' }
@@ -29,7 +33,7 @@ async function verify() {
   } catch (failure) {
     const status = (failure as ApiError)?.statusCode
     result.value = null
-    error.value = status === 404 ? '身份码已过期，请对方出示新的身份码。'
+    error.value = status === 404 ? '身份码已过期，或不属于当前组织。请核对组织后重试。'
       : status === 403 ? '当前成员资格无法通过核验。'
       : '暂时无法验证，请检查网络后再试。'
   } finally { loading.value = false }
@@ -45,7 +49,7 @@ onLoad(query => { token.value = String(query?.token || ''); if (token.value) voi
 </script>
 
 <template>
-  <view class="app-shell no-tabs verify-page">
+  <view v-if="legacyReady" class="app-shell no-tabs verify-page">
     <AppHeader title="身份验证" backable />
     <view v-if="!result" class="verify-form">
       <text class="section-title">验证成员身份</text>
@@ -62,13 +66,15 @@ onLoad(query => { token.value = String(query?.token || ''); if (token.value) voi
     <view v-else class="success-result">
       <view class="verified-icon"><AppIcon name="member-qr" size="lg" /></view>
       <text class="page-title">成员身份有效</text>
-      <text class="name">{{ result.name || '姓名未核验' }}</text>
-      <StatusBadge :label="roleName[result.role] || '正式成员'" status="ACTIVE" />
+      <text class="name">{{ result.name || result.nickname || '姓名未核验' }}</text>
+      <StatusBadge :label="result.role === 'ADMIN' ? '管理员' : roleName[result.role] || '成员'" status="ACTIVE" />
+      <text v-if="result.organizationName" class="member-no">{{ result.organizationName }}</text>
       <text class="member-no">{{ result.memberNumber }} · 验证于 {{ formatDate(result.verifiedAt) }}</text>
       <button class="btn btn-secondary next" @click="clear">验证下一位</button>
     </view>
     <text class="legal">本软件为独立开发项目，并非学校相关学生社团官方专用软件。</text>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

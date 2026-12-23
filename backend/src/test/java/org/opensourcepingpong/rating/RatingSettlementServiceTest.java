@@ -16,6 +16,7 @@ import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.competition.GroupStandingsService;
 import org.opensourcepingpong.organization.AuthorizationService;
 import org.opensourcepingpong.organization.Permission;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class RatingSettlementServiceTest {
@@ -34,7 +35,7 @@ class RatingSettlementServiceTest {
   @ParameterizedTest
   @ValueSource(strings = {"DAILY", "EXAM"})
   void nonRatedCompetitionsFinalizeWithoutRatingLedger(String type) {
-    when(jdbc.queryForList(startsWith("select competition_type"), eq(competition))).thenReturn(List.of(competition(type, "RESULT_CONFIRMING")));
+    when(jdbc.queryForList(startsWith("select competition_type"), eq(competition), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(competition(type, "RESULT_CONFIRMING")));
     when(jdbc.queryForList(startsWith("select status from rating_settlements"), eq(competition))).thenReturn(List.of());
 
     service.finalizeCompetition(operator, competition);
@@ -111,15 +112,15 @@ class RatingSettlementServiceTest {
     stubRatedCompetition();
     when(jdbc.queryForList(startsWith("select status from rating_settlements"), eq(competition))).thenReturn(List.of());
     when(jdbc.queryForList(startsWith("select m.id,m.player_a_user_id"), eq(competition))).thenReturn(List.of(match(match, a, b, a)));
-    when(jdbc.queryForList(startsWith("select id from memberships"), any(UUID.class))).thenReturn(List.of(Map.of("id", UUID.randomUUID())));
+    when(jdbc.queryForObject(contains("from competition_active_members"), eq(Boolean.class), eq(OrganizationScope.LEGACY_ID), any(UUID.class))).thenReturn(true);
     when(jdbc.queryForList(startsWith("select id from rating_ledger"), any(UUID.class))).thenReturn(List.of());
-    when(jdbc.queryForList(startsWith("select user_id,current_rating"), any(UUID.class), any(UUID.class))).thenReturn(List.of(
+    when(jdbc.queryForList(startsWith("select user_id,current_rating"), eq(OrganizationScope.LEGACY_ID), any(UUID.class), any(UUID.class))).thenReturn(List.of(
         account(a, 1400),
         account(b, 1400)));
 
     service.finalizeCompetition(operator, competition);
 
-    verify(jdbc, times(2)).update(startsWith("update rating_accounts"), anyInt(), anyInt(), anyInt(), anyInt(), any());
+    verify(jdbc, times(2)).update(startsWith("update rating_accounts"), anyInt(), anyInt(), anyInt(), anyInt(), any(), eq(OrganizationScope.LEGACY_ID));
     verify(jdbc, times(2)).update(startsWith("insert into rating_ledger"), any(Object[].class));
     verify(jdbc).update(contains("'COMPETITION_FINALIZED'"), any(UUID.class), eq(operator), eq(competition), any(UUID.class), eq("RATED"));
     verify(jdbc).update(startsWith("update competitions"), eq("FINISHED"), eq(competition));
@@ -133,12 +134,12 @@ class RatingSettlementServiceTest {
     when(jdbc.queryForList(startsWith("select status from rating_settlements"), eq(competition))).thenReturn(List.of());
     when(jdbc.queryForList(startsWith("select m.id,m.player_a_user_id"), eq(competition)))
         .thenReturn(List.of(match(first, a, b, a, 1, 1, 1), match(second, a, b, a, 1, 2, 1)));
-    when(jdbc.queryForList(startsWith("select id from memberships"), any(UUID.class))).thenReturn(List.of(Map.of("id", UUID.randomUUID())));
+    when(jdbc.queryForObject(contains("from competition_active_members"), eq(Boolean.class), eq(OrganizationScope.LEGACY_ID), any(UUID.class))).thenReturn(true);
     when(jdbc.queryForList(startsWith("select id from rating_ledger"), any(UUID.class))).thenReturn(List.of());
     Map<UUID, Integer> ratings = new HashMap<>(Map.of(a, 1400, b, 1400));
-    when(jdbc.queryForList(startsWith("select user_id,current_rating"), any(UUID.class), any(UUID.class)))
+    when(jdbc.queryForList(startsWith("select user_id,current_rating"), eq(OrganizationScope.LEGACY_ID), any(UUID.class), any(UUID.class)))
         .thenAnswer(inv -> List.of(account(a, ratings.get(a)), account(b, ratings.get(b))));
-    when(jdbc.update(startsWith("update rating_accounts"), anyInt(), anyInt(), anyInt(), anyInt(), any(UUID.class)))
+    when(jdbc.update(startsWith("update rating_accounts"), anyInt(), anyInt(), anyInt(), anyInt(), any(UUID.class), eq(OrganizationScope.LEGACY_ID)))
         .thenAnswer(inv -> { ratings.put(inv.getArgument(5, UUID.class), inv.getArgument(1, Integer.class)); return 1; });
     List<Object[]> ledgerRows = new ArrayList<>();
     when(jdbc.update(startsWith("insert into rating_ledger"), any(Object[].class)))
@@ -153,17 +154,17 @@ class RatingSettlementServiceTest {
     assertTrue(matchQuery.contains("m.result_type in ('NORMAL','RETIREMENT')"));
 
     assertEquals(4, ledgerRows.size());
-    assertEquals(1400, ledgerRows.get(0)[8]); // A 首场赛前
-    assertEquals(1408, ledgerRows.get(0)[10]); // A 首场赛后
-    assertEquals(1392, ledgerRows.get(1)[10]); // B 首场赛后
-    assertEquals(1408, ledgerRows.get(2)[8]); // A 次场赛前 = 首场结算后（逐场即时积分）
-    assertEquals(1392, ledgerRows.get(3)[8]); // B 次场赛前
-    assertEquals(1415, ledgerRows.get(2)[10]); // 差 16 → 高分者胜 +7
-    assertEquals(1385, ledgerRows.get(3)[10]);
-    assertEquals(1, ledgerRows.get(0)[14]);    // stage_order
-    assertEquals(1, ledgerRows.get(0)[15]);    // round_number
-    assertEquals(1, ledgerRows.get(0)[16]);    // match_number（首场）
-    assertEquals(2, ledgerRows.get(2)[15]);    // 次场 round_number
+    assertEquals(1400, ledgerRows.get(0)[9]); // A 首场赛前
+    assertEquals(1408, ledgerRows.get(0)[11]); // A 首场赛后
+    assertEquals(1392, ledgerRows.get(1)[11]); // B 首场赛后
+    assertEquals(1408, ledgerRows.get(2)[9]); // A 次场赛前 = 首场结算后（逐场即时积分）
+    assertEquals(1392, ledgerRows.get(3)[9]); // B 次场赛前
+    assertEquals(1415, ledgerRows.get(2)[11]); // 差 16 → 高分者胜 +7
+    assertEquals(1385, ledgerRows.get(3)[11]);
+    assertEquals(1, ledgerRows.get(0)[15]);    // stage_order
+    assertEquals(1, ledgerRows.get(0)[16]);    // round_number
+    assertEquals(1, ledgerRows.get(0)[17]);    // match_number（首场）
+    assertEquals(2, ledgerRows.get(2)[16]);    // 次场 round_number
   }
 
   @Test
@@ -174,9 +175,9 @@ class RatingSettlementServiceTest {
     when(jdbc.queryForList(startsWith("select status from rating_settlements"), eq(competition))).thenReturn(List.of());
     when(jdbc.queryForList(startsWith("select m.id,m.player_a_user_id"), eq(competition)))
         .thenReturn(List.of(match(match, a, b, a, 2, 3, 7)));
-    when(jdbc.queryForList(startsWith("select id from memberships"), any(UUID.class))).thenReturn(List.of(Map.of("id", UUID.randomUUID())));
+    when(jdbc.queryForObject(contains("from competition_active_members"), eq(Boolean.class), eq(OrganizationScope.LEGACY_ID), any(UUID.class))).thenReturn(true);
     when(jdbc.queryForList(startsWith("select id from rating_ledger"), any(UUID.class))).thenReturn(List.of());
-    when(jdbc.queryForList(startsWith("select user_id,current_rating"), any(UUID.class), any(UUID.class)))
+    when(jdbc.queryForList(startsWith("select user_id,current_rating"), eq(OrganizationScope.LEGACY_ID), any(UUID.class), any(UUID.class)))
         .thenReturn(List.of(account(a, 1400), account(b, 1400)));
     List<Object[]> ledgerRows = new ArrayList<>();
     when(jdbc.update(startsWith("insert into rating_ledger"), any(Object[].class)))
@@ -186,14 +187,14 @@ class RatingSettlementServiceTest {
 
     assertEquals(2, ledgerRows.size());
     for (Object[] row : ledgerRows) {
-      assertEquals(2, row[14]); // stage_order
-      assertEquals(3, row[15]); // round_number
-      assertEquals(7, row[16]); // match_number
+      assertEquals(2, row[15]); // stage_order
+      assertEquals(3, row[16]); // round_number
+      assertEquals(7, row[17]); // match_number
     }
-    assertEquals("WIN", ledgerRows.get(0)[11]);
-    assertEquals("LOSS", ledgerRows.get(1)[11]);
-    assertEquals(a, ledgerRows.get(0)[2]);
-    assertEquals(b, ledgerRows.get(1)[2]);
+    assertEquals("WIN", ledgerRows.get(0)[12]);
+    assertEquals("LOSS", ledgerRows.get(1)[12]);
+    assertEquals(a, ledgerRows.get(0)[3]);
+    assertEquals(b, ledgerRows.get(1)[3]);
   }
 
   @Test
@@ -212,7 +213,7 @@ class RatingSettlementServiceTest {
 
   @Test
   void wrongCompetitionStateCannotFinalize() {
-    when(jdbc.queryForList(startsWith("select competition_type"), eq(competition))).thenReturn(List.of(competition("RATED", "RUNNING")));
+    when(jdbc.queryForList(startsWith("select competition_type"), eq(competition), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(competition("RATED", "RUNNING")));
 
     var ex = assertThrows(BusinessException.class, () -> service.finalizeCompetition(operator, competition));
 
@@ -232,19 +233,14 @@ class RatingSettlementServiceTest {
         .thenReturn(List.of());
     when(jdbc.queryForList(startsWith("select m.id,m.player_a_user_id"), eq(competition)))
         .thenReturn(List.of(match(skippedMatch, a, b, a), match(settledMatch, c, d, d)));
-    when(jdbc.queryForList(startsWith("select id from memberships"), eq(a))).thenReturn(List.of());
-    when(jdbc.queryForList(startsWith("select id from memberships"), eq(b)))
-        .thenReturn(List.of(Map.of("id", UUID.randomUUID())));
-    when(jdbc.queryForList(startsWith("select id from memberships"), eq(c)))
-        .thenReturn(List.of(Map.of("id", UUID.randomUUID())));
-    when(jdbc.queryForList(startsWith("select id from memberships"), eq(d)))
-        .thenReturn(List.of(Map.of("id", UUID.randomUUID())));
+    when(jdbc.queryForObject(contains("from competition_active_members"), eq(Boolean.class), eq(OrganizationScope.LEGACY_ID), any(UUID.class)))
+        .thenAnswer(inv -> !a.equals(inv.getArgument(3)));
     when(jdbc.queryForList(startsWith("select id from rating_ledger"), eq(settledMatch)))
         .thenReturn(List.of(Map.of("id", UUID.randomUUID())));
 
     service.finalizeCompetition(operator, competition);
 
-    verify(jdbc, never()).queryForList(startsWith("select user_id,current_rating"), any(UUID.class), any(UUID.class));
+    verify(jdbc, never()).queryForList(startsWith("select user_id,current_rating"), eq(OrganizationScope.LEGACY_ID), any(UUID.class), any(UUID.class));
     verify(jdbc, never()).update(startsWith("insert into rating_ledger"), any(Object[].class));
   }
 
@@ -258,10 +254,9 @@ class RatingSettlementServiceTest {
         .thenReturn(List.of());
     when(jdbc.queryForList(startsWith("select m.id,m.player_a_user_id"), eq(competition)))
         .thenReturn(List.of(match(matchId, a, b, a)));
-    when(jdbc.queryForList(startsWith("select id from memberships"), any(UUID.class)))
-        .thenReturn(List.of(Map.of("id", UUID.randomUUID())));
+    when(jdbc.queryForObject(contains("from competition_active_members"), eq(Boolean.class), eq(OrganizationScope.LEGACY_ID), any(UUID.class))).thenReturn(true);
     when(jdbc.queryForList(startsWith("select id from rating_ledger"), eq(matchId))).thenReturn(List.of());
-    when(jdbc.queryForList(startsWith("select user_id,current_rating"), any(UUID.class), any(UUID.class)))
+    when(jdbc.queryForList(startsWith("select user_id,current_rating"), eq(OrganizationScope.LEGACY_ID), any(UUID.class), any(UUID.class)))
         .thenReturn(List.of());
 
     BusinessException exception = assertThrows(
@@ -272,7 +267,7 @@ class RatingSettlementServiceTest {
   }
 
   private void stubRatedCompetition() {
-    when(jdbc.queryForList(startsWith("select competition_type"), eq(competition))).thenReturn(List.of(competition("RATED", "RESULT_CONFIRMING")));
+    when(jdbc.queryForList(startsWith("select competition_type"), eq(competition), eq(OrganizationScope.LEGACY_ID))).thenReturn(List.of(competition("RATED", "RESULT_CONFIRMING")));
   }
 
   private static Map<String, Object> competition(String type, String status) {

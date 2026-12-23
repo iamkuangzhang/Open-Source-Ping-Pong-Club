@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
@@ -67,7 +70,7 @@ async function submit() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs compose-page">
+  <view v-if="legacyReady" class="app-shell no-tabs compose-page">
     <AppHeader :title="isEdit ? '编辑帖子' : '发布帖子'" :subtitle="isEdit ? '仅作者本人可修改内容' : '发帖后可在详情页继续回帖'" backable />
 
     <LoadingState v-if="loading" variant="list" text="正在加载帖子" :rows="1" />
@@ -84,12 +87,12 @@ async function submit() {
 
       <view class="field">
         <view class="field-line"><text class="field-label">标题</text><text class="counter">{{ titleHint }}</text></view>
-        <input v-model="form.title" class="input" maxlength="160" placeholder-class="form-placeholder" placeholder="一句话说明你想讨论的内容" />
+        <input aria-label="帖子标题" v-model="form.title" class="input" maxlength="160" placeholder-class="form-placeholder" placeholder="一句话说明你想讨论的内容" />
       </view>
 
       <view class="field">
         <view class="field-line"><text class="field-label">正文</text><text class="counter">{{ contentHint }}</text></view>
-        <textarea v-model="form.content" class="textarea body-input" :maxlength="5000" placeholder-class="form-placeholder" placeholder="例如：描述你的打法、练习困惑或讨论观点" />
+        <textarea aria-label="帖子正文" v-model="form.content" class="textarea body-input" :maxlength="5000" placeholder-class="form-placeholder" placeholder="例如：描述你的打法、练习困惑或讨论观点" />
       </view>
 
       <view v-if="!store.signedIn" class="notice notice-error">登录状态已失效，请先返回登录后再发帖。</view>
@@ -100,6 +103,7 @@ async function submit() {
       </BottomAction>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

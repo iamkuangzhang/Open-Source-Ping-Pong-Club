@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -70,7 +73,7 @@ const resultText = (value?: string) => ({ NORMAL: '正常完赛', WALKOVER: '未
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="场次详情" backable />
     <LoadingState v-if="status === 'loading'" />
     <ErrorState v-else-if="status === 'error'" title="暂时无法加载场次" description="对阵可能已被重新编排" @retry="load" />
@@ -99,6 +102,7 @@ const resultText = (value?: string) => ({ NORMAL: '正常完赛', WALKOVER: '未
         class="btn btn-secondary" @click="go('/pages/match/scoring', { id, correction: 1 })">更正比分</button>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

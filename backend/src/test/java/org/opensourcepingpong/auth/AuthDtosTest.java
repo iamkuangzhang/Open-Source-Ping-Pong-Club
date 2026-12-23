@@ -13,7 +13,7 @@ class AuthDtosTest {
     String refreshToken = "sensitive-refresh-token";
 
     String output = String.join(" ",
-        new AuthDtos.RegisterRequest("user", password, "User").toString(),
+        new AuthDtos.RegisterRequest("13912345678", password, "User").toString(),
         new AuthDtos.LoginRequest("user", password).toString(),
         new AuthDtos.RefreshRequest(refreshToken).toString(),
         new AuthDtos.TokenResponse(accessToken, refreshToken, 900).toString());

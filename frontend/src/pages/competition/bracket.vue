@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
@@ -80,7 +83,7 @@ function open(matchId: string) {
 </script>
 
 <template>
-  <view class="app-shell no-tabs bracket-page">
+  <view v-if="legacyReady" class="app-shell no-tabs bracket-page">
     <AppHeader title="淘汰赛对阵" subtitle="上下查看本轮场次，左右查看各轮晋级" backable />
     <LoadingState v-if="status === 'loading'" variant="list" text="正在加载赛程" :rows="3" />
     <ErrorState v-else-if="status === 'error'" title="暂时无法加载赛程" description="请稍后重试，赛事信息仍可查看" @retry="load" />
@@ -123,6 +126,7 @@ function open(matchId: string) {
     <view v-else class="section match-list"><MatchCard v-for="item in rounds.flatMap(round => round.matches)" :key="item.id" :item="item" :can-report="canReport(item)" :label="label(item.round_number)" @open="open(item.id)" /></view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

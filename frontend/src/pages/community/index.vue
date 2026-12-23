@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
@@ -12,19 +15,16 @@ import LoadingState from '../../components/LoadingState.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import { formatDate, go, signInFor } from '../../utils/ui'
-import { mediaUrl } from '../../services/api'
+import MarketPhoto from '../../components/MarketPhoto.vue'
 
 const store = useAppStore()
 type CommunityTab = 'ANNOUNCEMENT' | 'FORUM' | 'MARKET'
 const tab = ref<CommunityTab>('ANNOUNCEMENT')
-const brokenMarketImages = ref<Set<string>>(new Set())
 const marketDescription = (content?: string) => (content || '器材详情以发布者说明为准').split(/[\n·]/)[0]
 const marketPrice = (price?: string) => price && /^\d+(?:\.\d{1,2})?$/.test(price) ? `¥${price}` : price || '价格面议'
 const sold = (status?: string) => status === 'SOLD'
 const showSold = ref(false)
 const marketItems = computed(() => store.marketPosts.filter(item => showSold.value || !sold(item.status)))
-const hasMarketImage = (item: { id: string; image_url?: string }) => Boolean(item.image_url && !brokenMarketImages.value.has(item.id))
-const markMarketImageBroken = (id: string) => { brokenMarketImages.value = new Set([...brokenMarketImages.value, id]) }
 const currentStatus = computed(() => tab.value === 'ANNOUNCEMENT' ? store.announcementsStatus : tab.value === 'FORUM' ? store.forumPostsStatus : store.marketPostsStatus)
 const sectionTitle = computed(() => tab.value === 'ANNOUNCEMENT' ? '最新公告' : tab.value === 'FORUM' ? '近期讨论' : '二手器材')
 const sectionAction = computed(() => tab.value === 'FORUM' ? '查看论坛' : tab.value === 'MARKET' ? '发布二手' : undefined)
@@ -63,8 +63,8 @@ function retryCurrent() {
 </script>
 
 <template>
-  <view class="app-shell community-home" data-root-view="/pages/community/index">
-    <AppHeader title="社区" subtitle="公告、论坛与校园二手" action-icon="notification" action-label="通知中心" @action="store.signedIn ? go('/pages/community/notifications') : signInFor('/pages/community/notifications')" />
+  <view v-if="legacyReady" class="app-shell community-home" data-root-view="/pages/community/index">
+    <AppHeader title="社区" subtitle="公告、论坛与闲置器材" action-icon="notification" action-label="通知中心" @action="store.signedIn ? go('/pages/community/notifications') : signInFor('/pages/community/notifications')" />
     <view class="segment community-tabs" role="group" aria-label="社区板块">
       <AppSegmentOption label="公告" :active="tab === 'ANNOUNCEMENT'" @select="selectTab('ANNOUNCEMENT')" />
       <AppSegmentOption label="论坛" :active="tab === 'FORUM'" @select="selectTab('FORUM')" />
@@ -109,7 +109,7 @@ function retryCurrent() {
           :description="showSold ? '发布后的器材信息会在这里显示。' : '可查看已售信息，或发布你的闲置器材。'" icon="market" />
         <view v-else class="market-grid">
           <view v-for="item in marketItems" :key="item.id" :class="['market-card', { sold: sold(item.status) }]" @click="go('/pages/community/market-detail', { id: item.id })">
-            <view class="market-image"><image v-if="hasMarketImage(item)" class="market-photo" :src="mediaUrl(item.image_url)" mode="aspectFill" @error="markMarketImageBroken(item.id)" /><AppIcon v-else name="market" size="lg" muted /><StatusBadge v-if="sold(item.status)" class="sold-badge" status="SOLD" label="已售" /></view>
+            <view class="market-image"><MarketPhoto :source="item.image_url" /><StatusBadge v-if="sold(item.status)" class="sold-badge" status="SOLD" label="已售" /></view>
             <view class="market-body"><text class="market-title">{{ item.title }}</text><text class="price">{{ marketPrice(item.price) }}</text><text class="condition">{{ marketDescription(item.content) }}</text></view>
           </view>
         </view>
@@ -117,6 +117,7 @@ function retryCurrent() {
     </view>
     <AppTabBar active="community" />
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

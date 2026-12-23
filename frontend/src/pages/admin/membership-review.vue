@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useLegacyBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useLegacyBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
@@ -75,7 +78,7 @@ onShow(() => { void load() })
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="成员审核" subtitle="处理待审核的入会申请" :back-action="backToAdmin" backable />
     <view v-if="result" class="notice notice-success" role="status">{{ result }}</view>
     <view class="segment" role="group" aria-label="入会申请状态">
@@ -97,6 +100,7 @@ onShow(() => { void load() })
       </view>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

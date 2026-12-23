@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
@@ -43,7 +46,7 @@ function createPlay() {
 </script>
 
 <template>
-  <view class="app-shell play-home" data-root-view="/pages/play/index">
+  <view v-if="legacyReady" class="app-shell play-home" data-root-view="/pages/play/index">
     <AppHeader title="约球" subtitle="找球友，约一场练习" />
     <view class="segment" role="group" aria-label="约球状态">
       <AppSegmentOption v-for="item in filters" :key="item[0]" :label="item[1]" :active="filter === item[0]" @select="filter = item[0]" />
@@ -77,6 +80,7 @@ function createPlay() {
 
     <AppTabBar active="play" />
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -114,7 +117,7 @@ async function submitReport() {
 </script>
 
 <template>
-  <view class="app-shell no-tabs forum-detail">
+  <view v-if="legacyReady" class="app-shell no-tabs forum-detail">
     <AppHeader title="帖子详情" backable :action="action" @action="isAuthor ? go('/pages/forum/create', { id }) : startReport()" />
 
     <LoadingState v-if="forum.detailStatus === 'loading'" variant="list" text="正在加载帖子" :rows="2" />
@@ -163,7 +166,7 @@ async function submitReport() {
       </view>
 
       <view class="comment-composer">
-        <input v-if="store.signedIn" v-model="draft" class="input composer-input" maxlength="2000" placeholder-class="form-placeholder" placeholder="写下你的看法" confirm-type="send" @confirm="submitComment" />
+        <input v-if="store.signedIn" aria-label="评论内容" v-model="draft" class="input composer-input" maxlength="2000" placeholder-class="form-placeholder" placeholder="写下你的看法" confirm-type="send" @confirm="submitComment" />
         <button v-else class="btn btn-secondary btn-block" @click="signInFor()">登录后参与讨论</button>
         <button v-if="store.signedIn" class="btn btn-primary btn-small" :disabled="forum.submitting || !draft.trim()" @click="submitComment">发送</button>
       </view>
@@ -172,6 +175,7 @@ async function submitReport() {
     <EmptyState v-else title="帖子不存在" description="该帖子可能已被作者删除或被管理员隐藏" />
     <view class="safe-bottom" />
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

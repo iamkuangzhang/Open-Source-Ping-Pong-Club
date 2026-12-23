@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { onLoad } from '@dcloudio/uni-app'
 import { switchRoot } from '../../utils/ui'
 
@@ -13,5 +16,6 @@ onLoad(query => {
 </script>
 
 <template>
-  <view class="app-shell no-tabs" aria-live="polite">正在打开帖子</view>
+  <view v-if="legacyReady" class="app-shell no-tabs" aria-live="polite">正在打开帖子</view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>

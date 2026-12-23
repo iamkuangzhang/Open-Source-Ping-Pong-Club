@@ -13,6 +13,7 @@ import org.opensourcepingpong.auth.AuthPrincipal;
 import org.opensourcepingpong.common.api.ApiResponse;
 import org.opensourcepingpong.common.api.BusinessException;
 import org.opensourcepingpong.organization.AuthorizationService;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.opensourcepingpong.organization.Permission;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,12 +38,12 @@ public class ForumController {
   @GetMapping("/forum/posts")
   ApiResponse<Page> posts(@RequestParam(required = false) String category,
       @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
-    String source = " from forum_posts where status='PUBLISHED'";
+    String source = " from forum_posts where status='PUBLISHED' and organization_id=?";
     if (category == null) {
-      return page(POST_FIELDS, source, "created_at desc, id desc", page, size);
+      return page(POST_FIELDS, source, "created_at desc, id desc", page, size, org());
     }
     if (category.isBlank() || category.length() > 40) throw invalidPageOrCategory();
-    return page(POST_FIELDS, source + " and category=?", "created_at desc, id desc", page, size, category.strip());
+    return page(POST_FIELDS, source + " and category=?", "created_at desc, id desc", page, size, org(), category.strip());
   }
 
   @GetMapping("/forum/posts/{postId}")
@@ -55,8 +56,8 @@ public class ForumController {
       @Valid @RequestBody PostInput input) {
     UUID id = UUID.randomUUID();
     jdbc.update("""
-        insert into forum_posts(id, author_user_id, category, title, content) values(?,?,?,?,?)
-        """, id, principal.userId(), input.category().strip(), input.title().strip(), input.content().strip());
+        insert into forum_posts(id, author_user_id, category, title, content, organization_id) values(?,?,?,?,?,?)
+        """, id, principal.userId(), input.category().strip(), input.title().strip(), input.content().strip(), org());
     return ApiResponse.ok(Map.of("id", id));
   }
 
@@ -136,9 +137,9 @@ public class ForumController {
   ApiResponse<Map<String, Object>> reportStatus(@AuthenticationPrincipal AuthPrincipal principal,
       @PathVariable UUID reportId) {
     return ApiResponse.ok(one("""
-        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
-        from forum_reports where id=? and reporter_user_id=?
-        """, "FORUM_REPORT_NOT_FOUND", reportId, principal.userId()));
+        select r.id,r.post_id,r.reason,r.status,r.created_at,r.reviewed_at,r.reviewed_by,r.review_note
+        from forum_reports r join forum_posts p on p.id=r.post_id where r.id=? and r.reporter_user_id=? and p.organization_id=?
+        """, "FORUM_REPORT_NOT_FOUND", reportId, principal.userId(), org()));
   }
 
   @GetMapping("/forum/reports/me")
@@ -147,17 +148,17 @@ public class ForumController {
     return page("""
         r.id, r.post_id, r.reason, r.status, r.created_at, r.reviewed_at, r.review_note,
         p.title as post_title, p.status as post_status
-        """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.reporter_user_id=?",
-        "r.created_at desc, r.id desc", page, size, principal.userId());
+        """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.reporter_user_id=? and p.organization_id=?",
+        "r.created_at desc, r.id desc", page, size, principal.userId(), org());
   }
 
   @GetMapping("/forum/posts/{postId}/reports/me")
   ApiResponse<Map<String, Object>> myReport(@AuthenticationPrincipal AuthPrincipal principal,
       @PathVariable UUID postId) {
     var rows = jdbc.queryForList("""
-        select id, post_id, reason, status, created_at, reviewed_at, reviewed_by, review_note
-        from forum_reports where post_id=? and reporter_user_id=?
-        """, postId, principal.userId());
+        select r.id,r.post_id,r.reason,r.status,r.created_at,r.reviewed_at,r.reviewed_by,r.review_note
+        from forum_reports r join forum_posts p on p.id=r.post_id where r.post_id=? and r.reporter_user_id=? and p.organization_id=?
+        """, postId, principal.userId(), org());
     return ApiResponse.ok(rows.isEmpty() ? null : rows.getFirst());
   }
 
@@ -170,8 +171,8 @@ public class ForumController {
         r.id, r.post_id, r.reporter_user_id, r.reason, r.status, r.created_at,
         r.reviewed_by, r.reviewed_at, r.review_note, p.title as post_title,
         p.content as post_content, p.status as post_status
-        """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.status=?",
-        "r.created_at desc, r.id desc", page, size, status.name());
+        """, " from forum_reports r join forum_posts p on p.id=r.post_id where r.status=? and p.organization_id=?",
+        "r.created_at desc, r.id desc", page, size, status.name(), org());
   }
 
   @GetMapping("/admin/forum/reports/summary")
@@ -179,7 +180,10 @@ public class ForumController {
     authorization.require(principal.userId(), Permission.FORUM_MODERATE);
     Map<String, Long> counts = new LinkedHashMap<>();
     for (ReportStatus status : ReportStatus.values()) {
-      long count = jdbc.queryForObject("select count(*) from forum_reports where status=?", Long.class, status.name());
+      long count = jdbc.queryForObject("""
+          select count(*) from forum_reports r join forum_posts p on p.id=r.post_id
+          where r.status=? and p.organization_id=?
+          """, Long.class, status.name(), org());
       counts.put(status.name(), count);
     }
     return ApiResponse.ok(counts);
@@ -191,8 +195,10 @@ public class ForumController {
       @Valid @RequestBody ReviewInput input) {
     UUID moderator = principal.userId();
     authorization.require(moderator, Permission.FORUM_MODERATE);
-    var report = one("select post_id, status from forum_reports where id=? for update",
-        "FORUM_REPORT_NOT_FOUND", reportId);
+    var report = one("""
+        select r.post_id,r.status from forum_reports r join forum_posts p on p.id=r.post_id
+        where r.id=? and p.organization_id=? for update of r
+        """, "FORUM_REPORT_NOT_FOUND", reportId, org());
     if (!"PENDING".equals(report.get("status"))) {
       throw new BusinessException(HttpStatus.CONFLICT, "FORUM_REPORT_ALREADY_REVIEWED", "举报已处理");
     }
@@ -214,9 +220,11 @@ public class ForumController {
   }
 
   private Map<String, Object> visiblePost(UUID id, boolean lock) {
-    String sql = "select " + POST_FIELDS + " from forum_posts where id=? and status='PUBLISHED'";
-    return one(lock ? sql + " for update" : sql, "FORUM_POST_NOT_FOUND", id);
+    String sql = "select " + POST_FIELDS + " from forum_posts where id=? and status='PUBLISHED' and organization_id=?";
+    return one(lock ? sql + " for update" : sql, "FORUM_POST_NOT_FOUND", id, org());
   }
+
+  private static UUID org() { return OrganizationScope.current().id(); }
 
   private Map<String, Object> one(String sql, String errorCode, Object... args) {
     var rows = jdbc.queryForList(sql, args);

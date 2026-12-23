@@ -36,8 +36,10 @@
 
 ## 3. Authentication
 
-- POST `/auth/register`
-- POST `/auth/login`
+- POST `/auth/register`：`{phone,nickname,password}`；中国大陆手机号和昵称唯一，无须验证码。昵称去首尾空格且不区分大小写。
+- POST `/auth/login`：`{identifier,password}`。`identifier` 必须是已登记的手机号或已验证的邮箱；不接受自定义账号登录。
+- POST `/auth/recovery/code`：`{address}`；无论账号是否存在均返回同样格式。只向已验证的联系方式发送。
+- POST `/auth/recovery`：`{address,challengeId,code,password}`；成功后旧 Access / Refresh Token 作废，须重新登录。
 - POST `/auth/refresh`
 - POST `/auth/logout`
 - PUT `/auth/password`（登录后提交 `currentPassword` 和 `newPassword`；成功后旧 Access / Refresh Token 均失效）
@@ -48,8 +50,11 @@ Refresh Token：30 天
 ## 4. 用户
 
 - GET `/users/me`
-- PUT `/users/me`
-- POST `/users/me/with-avatar`（登录后以 multipart 同时上传头像并保存资料：`file`、`nickname`；可附 `realName`、`college`、`major`、`grade`、`bio`。支持不超过 3 MB 的 JPG、PNG 和 WebP。选择图片但尚未保存不会改变公开头像。）
+- GET `/users/me/login-contacts`：本人脱敏后的手机号、邮箱和 `phoneVerified` 状态；不要求加入组织。
+- POST `/users/me/login-contacts/code`：`{address}`；为当前账号发送绑定验证码。
+- PUT `/users/me/login-contacts`：`{address,challengeId,code,password}`；同时校验当前密码和验证码，联系方式不可与其他账号重复。
+- PUT `/users/me`：客户端提交 `nickname` 和 `bio`，不提交旧身份字段。省略 `realName`、`college`、`major`、`grade` 时保留原值。
+- POST `/users/me/with-avatar`：登录后以 multipart 提交 `file`、`nickname`、`bio`，旧身份字段省略时与 PUT 一样保留原值。支持不超过 3 MB 的 JPG、PNG 和 WebP。选择图片但尚未保存不会改变头像。
 - GET `/public/avatars/{id}`（仅返回被当前公开个人资料引用的头像图片）
 - GET `/users/{userId}/public`
 - GET `/users/me/activity/{section}?page=1`（本人记录；`competitions` 报名、`play` 发起或加入的约球、`posts` 发布的约球/二手/论坛，每页 20 条）
@@ -59,7 +64,7 @@ Refresh Token：30 天
 
 ## 5. 成员
 
-- POST `/membership/applications`
+- POST `/membership/applications`：`{realName,reason?}`，申请说明选填。
 - GET `/membership/me`（本人当前成员状态、编号、职务；未有成员记录返回 null）
 - GET `/membership/me/access`（本人职务、有效权限、成员记录；仅成功响应内 `membership: null` 表示未有成员记录，不能把请求失败当成普通账号）
 - GET `/membership/applications/me`
@@ -73,7 +78,7 @@ Refresh Token：30 天
 - POST `/admin/membership/applications/{id}/approve`
 - POST `/admin/membership/applications/{id}/reject`
 
-审核列表可按状态查询，只返回简要信息。仅有审核权限的账号可查询单份申请详情，包含学号、学院、专业、年级、手机号与申请理由。审核可提交不超过 500 字的 `comment`，随通知发给申请人。成员身份码有效期 60 秒；成员资格失效后，旧码不会因恢复资格而重新有效。身份展示以审核通过的资料为准。
+审核列表可按状态查询，只返回简要信息。仅有审核权限的账号可查询单份申请详情，包含申请姓名、昵称与申请说明，不再返回学号、院系或手机号。审核可提交不超过 500 字的 `comment`，随通知发给申请人。成员身份码有效期 60 秒；成员资格失效后，旧码不会因恢复资格而重新有效。身份展示以审核通过的资料为准。
 
 ## 6. 组织职务
 

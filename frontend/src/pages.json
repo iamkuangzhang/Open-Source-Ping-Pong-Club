@@ -1,11 +1,16 @@
 {
   "pages": [
+    { "path": "pages/entry/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/competition/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/play/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/community/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/profile/index", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/organization/index", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/organization/detail", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/organization/workspace", "style": { "navigationStyle": "custom" } },
     { "path": "pages/auth/login", "style": { "navigationStyle": "custom" } },
     { "path": "pages/auth/register", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/auth/contacts", "style": { "navigationStyle": "custom" } },
     { "path": "pages/competition/detail", "style": { "navigationStyle": "custom" } },
     { "path": "pages/competition/create", "style": { "navigationStyle": "custom" } },
     { "path": "pages/competition/manage", "style": { "navigationStyle": "custom" } },

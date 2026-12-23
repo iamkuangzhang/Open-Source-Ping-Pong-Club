@@ -25,7 +25,7 @@ function currentPath() {
 
 export function safeReturnPath(raw: unknown) {
   if (typeof raw !== 'string' || raw.length > 512) return ''
-  return /^\/pages\/(?:competition|play|community|profile|membership|rating|forum|match|admin)\/[a-z-]+(?:\?[^#\r\n]*)?$/.test(raw) ? raw : ''
+  return /^\/pages\/(?:competition|play|community|profile|membership|rating|forum|match|admin|organization)\/[a-z-]+(?:\?[^#\r\n]*)?$/.test(raw) ? raw : ''
 }
 
 export function afterSignIn(raw: unknown) {

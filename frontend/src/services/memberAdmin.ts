@@ -9,15 +9,10 @@ type RoleEditor = { roles: RoleCode[]; assignableRoles: RoleCode[] }
 export type ApplicationDetail = {
   id: string
   realName: string
-  studentNumber: string
-  college: string
-  major: string
-  grade: string
-  phone: string
+  nickname?: string
   reason?: string
   status: string
   reviewComment?: string
-  duplicateStudentNumber?: boolean
 }
 
 export const roleName: Record<RoleCode, string> = {

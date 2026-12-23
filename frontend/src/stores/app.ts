@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { api, apiConfig, type ApiError } from '../services/api'
 import { appendById } from '../utils/list'
+import { useForumStore } from './forum'
 
 export type User = {
   id: string
@@ -237,6 +238,7 @@ function messageOf(error: unknown) {
     AUTH_INVALID_CREDENTIALS: '账号或密码不正确',
     AUTH_ACCOUNT_DISABLED: '该账号已停用，请联系管理人员',
     AUTH_ACCOUNT_EXISTS: '账号已存在，请直接登录或更换账号',
+    AUTH_NICKNAME_EXISTS: '这个昵称已被使用，请换一个',
     SESSION_CHANGED: '账号已切换，请重新操作',
     COMPETITION_VERSION_CONFLICT: '赛事已被其他人更新，请先核对最新资料再保存',
     COMPETITION_ALREADY_REGISTERED: '你已经报名该赛事，无需重复提交',
@@ -308,6 +310,7 @@ export const useAppStore = defineStore('app', {
     myEntryStatus: 'idle' as SectionStatus,
     scheduleStatus: 'idle' as SectionStatus,
     competitionDetailRevision: 0,
+    competitionsRevision: 0,
     ratingHistoryStatus: 'idle' as SectionStatus,
     schedule: [] as Match[],
     leaderboard: [] as RatingAccount[],
@@ -404,50 +407,46 @@ export const useAppStore = defineStore('app', {
       uni.setStorageSync('accessToken', accessToken)
       uni.setStorageSync('refreshToken', refreshToken)
     },
+    clearOrganizationState() {
+      this.accessRevision++
+      this.applicationRevision++
+      this.privateRequestRevision++
+      this.competitionDetailRevision++
+      this.competitionsRevision++
+      this.$patch({
+        rating: null, ratingHistory: [], ratingSummaryStatus: 'idle', ratingHistoryStatus: 'idle',
+        access: null, accessStatus: 'idle', application: null, applicationStatus: 'idle', adminApplications: [],
+        competitions: [], competitionsStatus: 'idle', joinedCompetitionIds: [], selectedCompetition: null,
+        selectedCompetitionId: '', entries: [], entriesStatus: 'idle', myEntry: null, myEntryStatus: 'idle',
+        schedule: [], scheduleStatus: 'idle', arrangePreview: null, arrangePreviewStatus: 'idle', arrangeResult: null,
+        leaderboard: [], leaderboardStatus: 'idle', qr: null,
+        announcements: [], announcementsStatus: 'idle', playPosts: [], playPostsStatus: 'idle',
+        marketPosts: [], marketPostsStatus: 'idle', notifications: [], notificationsStatus: 'idle',
+        forumPosts: [], forumPostsStatus: 'idle', forumPostsPage: 1, forumPostsPages: 1, forumPostsLoadingMore: false,
+        forumPost: null, forumPostStatus: 'idle', forumComments: [], forumCommentsStatus: 'idle',
+        forumReport: null, forumModerateAccess: false, forumModerateChecked: false, forumModerateError: '',
+        forumReports: [], forumReportsStatus: 'idle', forumReportCounts: { PENDING: 0, HIDDEN: 0, DISMISSED: 0 },
+        error: '', success: ''
+      })
+      uni.removeStorageSync('joinedCompetitionIds')
+      const forum = useForumStore()
+      const revisions = { listRevision: forum.listRevision + 1, detailRevision: forum.detailRevision + 1,
+        commentsRevision: forum.commentsRevision + 1 }
+      forum.$reset()
+      forum.$patch(revisions)
+    },
     logoutLocal() {
       this.sessionRevision++
       apiConfig.sessionRevision++
-      this.accessRevision++
-      this.applicationRevision++
-      this.competitionDetailRevision++
+      this.clearOrganizationState()
       this.accessToken = ''
       this.refreshToken = ''
       this.me = null
-      this.rating = null
-      this.access = null
-      this.accessStatus = 'idle'
-      this.ratingHistory = []
-      this.application = null
-      this.applicationStatus = 'idle'
-      this.adminApplications = []
-      this.myEntry = null
-      this.entries = []
-      this.joinedCompetitionIds = []
-      this.forumModerateAccess = false
-      this.forumModerateChecked = false
-      this.forumModerateError = ''
-      this.forumReports = []
-      this.forumReportsStatus = 'idle'
-      this.forumReportCounts = { PENDING: 0, HIDDEN: 0, DISMISSED: 0 }
-      this.forumReport = null
-      this.forumPost = null
-      this.forumPostStatus = 'idle'
-      this.forumComments = []
-      this.forumCommentsStatus = 'idle'
-      this.notifications = []
-      this.notificationsStatus = 'idle'
-      this.arrangePreview = null
-      this.arrangePreviewStatus = 'idle'
-      this.arrangeResult = null
-      this.qr = null
       this.profileStatus = 'idle'
-      this.ratingSummaryStatus = 'idle'
-      this.ratingHistoryStatus = 'idle'
       apiConfig.accessToken = ''
       apiConfig.refreshToken = ''
       uni.removeStorageSync('accessToken')
       uni.removeStorageSync('refreshToken')
-      uni.removeStorageSync('joinedCompetitionIds')
     },
     async run<T>(task: () => Promise<T>, success = '') {
       this.loading = true
@@ -482,14 +481,17 @@ export const useAppStore = defineStore('app', {
       ])
       this.health = results.every(item => item.status === 'rejected') ? 'error' : 'ready'
     },
-    async loadCompetitions() {
-      this.competitionsStatus = 'loading'
+    async loadCompetitions(quiet = false) {
+      const revision = ++this.competitionsRevision
+      if (!quiet) this.competitionsStatus = 'loading'
       try {
         const competitions = await api.get<Competition[]>('/competitions')
+        if (revision !== this.competitionsRevision) return
         this.competitions = competitions || []
         this.competitionsStatus = this.competitions.length ? 'success' : 'empty'
         if (!this.selectedCompetitionId && this.competitions[0]) this.selectedCompetitionId = this.competitions[0].id
       } catch (error) {
+        if (revision !== this.competitionsRevision || quiet) return
         this.competitionsStatus = 'error'
         console.error('[competitions] load failed', error)
         throw error
@@ -545,7 +547,8 @@ export const useAppStore = defineStore('app', {
       const revision = ++this.accessRevision
       this.accessStatus = 'loading'
       try {
-        const result = await api.get<AccountAccess>('/membership/me/access')
+        const path = await apiConfig.resolveMemberAccessPath?.() ?? '/membership/me/access'
+        const result = await api.get<AccountAccess>(path)
         if (revision !== this.accessRevision) return
         if (!result || !Array.isArray(result.roles) || !Array.isArray(result.permissions) || !('membership' in result)) {
           throw new Error('Invalid account access response')
@@ -616,20 +619,18 @@ export const useAppStore = defineStore('app', {
       ])
       if (current() && this.canApply) await this.loadApplication()
     },
-    async register(account: string, password: string, nickname: string) {
+    async register(phone: string, password: string, nickname: string) {
       await this.run(async () => {
-        const tokens = await api.post<{ accessToken: string; refreshToken: string; expiresIn: number }>('/auth/register', { account, password, nickname })
+        const tokens = await api.post<{ accessToken: string; refreshToken: string; expiresIn: number }>('/auth/register', { phone, password, nickname })
         this.logoutLocal()
         this.setTokens(tokens.accessToken, tokens.refreshToken)
-        void this.loadPrivate()
       }, '注册成功，已登录')
     },
-    async login(account: string, password: string) {
+    async login(identifier: string, password: string) {
       await this.run(async () => {
-        const tokens = await api.post<{ accessToken: string; refreshToken: string; expiresIn: number }>('/auth/login', { account, password })
+        const tokens = await api.post<{ accessToken: string; refreshToken: string; expiresIn: number }>('/auth/login', { identifier, password })
         this.logoutLocal()
         this.setTokens(tokens.accessToken, tokens.refreshToken)
-        void this.loadPrivate()
       }, '登录成功')
     },
     async logout() {
@@ -638,14 +639,12 @@ export const useAppStore = defineStore('app', {
       if (refreshToken) await api.post('/auth/logout', { refreshToken }).catch(() => undefined)
       this.success = '已退出登录'
     },
-    async updateProfile(payload: { nickname: string; realName?: string; college?: string; major?: string; grade?: string; bio?: string }, photoPath?: string) {
+    async updateProfile(payload: { nickname: string; bio: string }, photoPath?: string) {
       await this.run(async () => {
-        this.me = photoPath ? await api.uploadProfileAvatar<User>(photoPath, { nickname: payload.nickname,
-          realName: payload.realName ?? '', college: payload.college ?? '', major: payload.major ?? '',
-          grade: payload.grade ?? '', bio: payload.bio ?? '' }) : await api.put<User>('/users/me', payload)
+        this.me = photoPath ? await api.uploadProfileAvatar<User>(photoPath, payload) : await api.put<User>('/users/me', payload)
       }, '资料已保存')
     },
-    async applyMembership(payload: { realName: string; studentNumber: string; college: string; major: string; grade: string; phone: string; reason?: string }) {
+    async applyMembership(payload: { realName: string; reason?: string }) {
       await this.run(async () => {
         const revision = ++this.applicationRevision
         const result = await api.post<MembershipApplication>('/membership/applications', payload)

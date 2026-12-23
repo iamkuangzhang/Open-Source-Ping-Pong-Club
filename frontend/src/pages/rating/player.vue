@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -19,22 +22,25 @@ const loading=ref(true), error=ref(false), historyError=ref(false)
 onLoad(query=>{id.value=String(query?.id||'');store.initApi();void load()})
 async function load(){
   loading.value=true;error.value=false;historyError.value=false
-  const [person,points,records]=await Promise.allSettled([
-    api.get<{nickname:string;avatarUrl?:string}>(`/users/${id.value}/public`),
-    api.get<RatingAccount|null>(`/ratings/users/${id.value}`),
+  profile.value=null;rating.value=null;history.value=[]
+  const [points,records]=await Promise.allSettled([
+    api.get<(RatingAccount & {nickname:string;avatar_url?:string})|null>(`/ratings/users/${id.value}`),
     api.get<RatingLedger[]>(`/ratings/users/${id.value}/history`)
   ])
-  if(person.status==='fulfilled')profile.value=person.value;else error.value=true
-  if(points.status==='fulfilled')rating.value=points.value;else error.value=true
+  if(points.status==='fulfilled') {
+    rating.value=points.value
+    if(points.value)profile.value={ nickname:points.value.nickname, avatarUrl:points.value.avatar_url }
+  } else error.value=true
   if(records.status==='fulfilled')history.value=records.value;else historyError.value=true
   loading.value=false
 }
 </script>
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="球友积分" backable />
     <LoadingState v-if="loading" text="正在加载公开积分" />
     <ErrorState v-else-if="error" title="暂时无法查看球友积分" @retry="load" />
+    <EmptyState v-else-if="!profile" title="当前组织没有这位球友的积分记录" />
     <view v-else-if="profile">
       <view class="section-panel player">
         <UserAvatar :src="profile.avatarUrl" :name="profile.nickname" />
@@ -53,6 +59,7 @@ async function load(){
       </view>
     </view>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 <style scoped>
 .player { display:flex; align-items:center; gap:.75rem; }

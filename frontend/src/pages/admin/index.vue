@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { currentOrganization, useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -14,11 +17,13 @@ onShow(() => { store.initApi(); if (store.signedIn) void store.loadAccess() })
 
 const sections = computed(() => [
   { label: '组织与成员', items: [
-    { label: '成员审核', description: '处理入会申请', icon: 'member-qr', path: '/pages/admin/membership-review', allowed: store.hasPermission('MEMBERSHIP_REVIEW') },
+    { label: '成员审核', description: '处理入会申请', icon: 'member-qr', path: '/pages/admin/membership-review', allowed: store.hasPermission('MEMBERSHIP_REVIEW') && !currentOrganization.value?.role },
+    { label: '组织与成员', description: '审核申请、查看名单与处理职务', icon: 'people', path: '/pages/organization/detail',
+      allowed: store.hasPermission('MEMBERSHIP_REVIEW') && Boolean(currentOrganization.value?.role) },
     { label: '验证成员身份', description: '核验现场出示的动态身份码', icon: 'member-qr', path: '/pages/membership/verify', allowed: store.hasPermission('MEMBERSHIP_REVIEW') },
     { label: store.hasPermission('ROLE_MANAGE') ? '成员与职务' : '成员名单',
       description: store.hasPermission('ROLE_MANAGE') ? '查看名单、调整职务或成员资格' : '查看名单和成员资格',
-      icon: 'people', path: '/pages/admin/members', allowed: store.hasPermission('MEMBERSHIP_REVIEW') }
+      icon: 'people', path: '/pages/admin/members', allowed: store.hasPermission('MEMBERSHIP_REVIEW') && !currentOrganization.value?.role }
   ]},
   { label: '赛事与内容', items: [
     { label: '赛事管理', description: '创建赛事、管理赛程与结果', icon: 'competition', path: '/pages/admin/competitions', allowed: store.canManage },
@@ -26,10 +31,15 @@ const sections = computed(() => [
     { label: '论坛举报', description: '处理球友提交的举报', icon: 'community', path: '/pages/admin/forum-reports', allowed: store.hasPermission('FORUM_MODERATE') }
   ]}
 ].map(group => ({ ...group, items: group.items.filter(item => item.allowed) })).filter(group => group.items.length))
+function open(path: string) {
+  if (path === '/pages/organization/detail' && currentOrganization.value) {
+    go(path, { id: currentOrganization.value.id, from: 'workspace' })
+  } else go(path)
+}
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="管理中心" backable />
     <EmptyState v-if="!store.signedIn" title="登录后进入管理中心" action="去登录" @action="signInFor('/pages/admin/index')" />
     <LoadingState v-else-if="store.accessStatus === 'loading' || store.accessStatus === 'idle'" text="正在核实管理权限" />
@@ -40,7 +50,7 @@ const sections = computed(() => [
       <text class="section-title">{{ group.label }}</text>
       <view class="menu-list admin-menu">
         <button v-for="item in group.items" :key="item.path" class="admin-row" role="button" tabindex="0" :aria-label="item.label"
-          @click="go(item.path)" @keydown="activateOnKey($event, () => go(item.path))">
+          @click="open(item.path)" @keydown="activateOnKey($event, () => open(item.path))">
           <AppIcon :name="item.icon" muted />
           <view class="admin-copy"><text class="row-title">{{ item.label }}</text><text class="row-meta">{{ item.description }}</text></view>
           <AppIcon name="chevron-right" />
@@ -49,6 +59,7 @@ const sections = computed(() => [
     </view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

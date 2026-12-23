@@ -17,6 +17,9 @@ export const apiConfig = {
   accessToken: '',
   refreshToken: '',
   sessionRevision: 0,
+  organizationRevision: 0,
+  resolveOrganization: undefined as undefined | ((path: string) => Promise<string>),
+  resolveMemberAccessPath: undefined as undefined | (() => Promise<string>),
   onTokenChange: undefined as undefined | ((accessToken: string, refreshToken: string) => void),
   onUnauthorized: undefined as undefined | (() => void)
 }
@@ -55,9 +58,29 @@ async function recoverSession(revision: number, sentAccess: string) {
   if (apiConfig.sessionRevision !== revision) throw sessionChanged()
 }
 
-function request<T>(method: UniApp.RequestOptions['method'], path: string, body?: unknown, retry = true): Promise<T> {
+function platformPath(path: string) {
+  const route = path.split('?')[0]
+  return /^\/(auth|organizations)(\/|$)/.test(route) || [
+    '/users/me', '/users/me/with-avatar', '/users/me/login-contacts', '/users/me/login-contacts/code',
+    '/membership/me/access', '/membership/me'
+  ].includes(route) || /^\/membership\/applications(\/|$)/.test(route)
+}
+
+async function organizationHeader(path: string) {
+  if (platformPath(path)) return {}
+  if (!apiConfig.accessToken) throw Object.assign(new Error('请先登录'), { statusCode: 401, code: 'AUTH_TOKEN_EXPIRED' })
+  const scope = await apiConfig.resolveOrganization?.(path.split('?')[0])
+  if (!scope) throw Object.assign(new Error('请先进入组织'), { statusCode: 403, code: 'ORGANIZATION_ACCESS_REQUIRED' })
+  return { 'X-Organization-Id': scope }
+}
+
+async function request<T>(method: UniApp.RequestOptions['method'], path: string, body?: unknown, retry = true): Promise<T> {
+  const initialRevision = apiConfig.sessionRevision
+  const scopedHeader = await organizationHeader(path)
+  if (initialRevision !== apiConfig.sessionRevision) throw sessionChanged()
   const session = apiConfig.accessToken
   const revision = apiConfig.sessionRevision
+  const scopeRevision = apiConfig.organizationRevision
   return new Promise((resolve, reject) => {
     uni.request({
       url: `${apiConfig.baseUrl}${path}`,
@@ -65,17 +88,20 @@ function request<T>(method: UniApp.RequestOptions['method'], path: string, body?
       data: body as Record<string, unknown>,
       header: {
         'Content-Type': 'application/json',
+        ...scopedHeader,
         ...(apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {})
       },
       success: async (response) => {
         const payload = response.data as ApiResponse<T>
-        if (!path.startsWith('/auth/') && session && apiConfig.sessionRevision !== revision) {
+        if ((!path.startsWith('/auth/') && session && apiConfig.sessionRevision !== revision)
+          || (!platformPath(path) && apiConfig.organizationRevision !== scopeRevision)) {
           reject(sessionChanged())
           return
         }
         if (response.statusCode === 401 && retry && !path.startsWith('/auth/') && session && apiConfig.refreshToken) {
           try {
             await recoverSession(revision, session)
+            if (!platformPath(path) && apiConfig.organizationRevision !== scopeRevision) throw sessionChanged()
             resolve(request<T>(method, path, body, false))
             return
           } catch (error) {
@@ -105,18 +131,23 @@ function request<T>(method: UniApp.RequestOptions['method'], path: string, body?
   })
 }
 
-function download(path: string, retry = true): Promise<string> {
+async function download(path: string, retry = true): Promise<string> {
+  const initialRevision = apiConfig.sessionRevision
+  const scopedHeader = await organizationHeader(path)
+  if (initialRevision !== apiConfig.sessionRevision) throw sessionChanged()
   const session = apiConfig.accessToken
   const revision = apiConfig.sessionRevision
+  const scopeRevision = apiConfig.organizationRevision
   return new Promise((resolve, reject) => uni.downloadFile({
     url: `${apiConfig.baseUrl}${path}`,
-    header: apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {},
+    header: { ...scopedHeader, ...(session ? { Authorization: `Bearer ${session}` } : {}) },
     success: async result => {
-      if (session && apiConfig.sessionRevision !== revision) return reject(sessionChanged())
+      if (apiConfig.sessionRevision !== revision || apiConfig.organizationRevision !== scopeRevision) return reject(sessionChanged())
       if (result.statusCode === 200 && result.tempFilePath) return resolve(result.tempFilePath)
       if (result.statusCode === 401 && retry && session && apiConfig.refreshToken) {
         try {
           await recoverSession(revision, session)
+          if (apiConfig.organizationRevision !== scopeRevision) throw sessionChanged()
           return resolve(download(path, false))
         } catch (error) { return reject(error) }
       }
@@ -126,19 +157,27 @@ function download(path: string, retry = true): Promise<string> {
   }))
 }
 
-function uploadImageFile<T>(path: string, filePath: string, formData?: Record<string, string>, retry = true): Promise<T> {
+async function uploadImageFile<T>(path: string, filePath: string, formData?: Record<string, string>, retry = true): Promise<T> {
+  const initialRevision = apiConfig.sessionRevision
+  const scopedHeader = await organizationHeader(path)
+  if (initialRevision !== apiConfig.sessionRevision) throw sessionChanged()
   const session = apiConfig.accessToken
   const revision = apiConfig.sessionRevision
+  const scopeRevision = apiConfig.organizationRevision
   return new Promise((resolve, reject) => uni.uploadFile({
     url: `${apiConfig.baseUrl}${path}`,
     filePath,
     name: 'file',
     formData,
-    header: apiConfig.accessToken ? { Authorization: `Bearer ${apiConfig.accessToken}` } : {},
+    header: { ...scopedHeader, ...(session ? { Authorization: `Bearer ${session}` } : {}) },
     success: async response => {
-      if (session && apiConfig.sessionRevision !== revision) return reject(sessionChanged())
+      if (apiConfig.sessionRevision !== revision || (!platformPath(path) && apiConfig.organizationRevision !== scopeRevision)) return reject(sessionChanged())
       if (response.statusCode === 401 && retry && session && apiConfig.refreshToken) {
-        try { await recoverSession(revision, session); return resolve(uploadImageFile<T>(path, filePath, formData, false)) } catch (error) { return reject(error) }
+        try {
+          await recoverSession(revision, session)
+          if (!platformPath(path) && apiConfig.organizationRevision !== scopeRevision) throw sessionChanged()
+          return resolve(uploadImageFile<T>(path, filePath, formData, false))
+        } catch (error) { return reject(error) }
       }
       let payload: ApiResponse<T> | undefined
       try { payload = JSON.parse(response.data) } catch { /* A proxy may return a non-JSON error body. */ }
@@ -152,8 +191,8 @@ function uploadImageFile<T>(path: string, filePath: string, formData?: Record<st
   }))
 }
 
-export function mediaUrl(value?: string) {
-  return value && (value.startsWith('/public/market-images/') || value.startsWith('/public/avatars/')) ? apiConfig.baseUrl + value : value
+export async function scopedMedia(value: string) {
+  return /^\/public\/(market-images|avatars)\//.test(value) ? download(value) : value
 }
 
 export const api = {

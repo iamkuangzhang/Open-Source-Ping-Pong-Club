@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import AppSegmentOption from '../../components/AppSegmentOption.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
@@ -45,7 +48,7 @@ function open(id: string) {
 </script>
 
 <template>
-  <view class="app-shell no-tabs forum-page">
+  <view v-if="legacyReady" class="app-shell no-tabs forum-page">
     <AppHeader title="球友论坛" subtitle="聊比赛、练球和器材" backable :action="store.signedIn ? '我的举报' : undefined" @action="go('/pages/forum/my-reports')" />
 
     <view class="segment" role="group" aria-label="论坛分类">
@@ -78,6 +81,7 @@ function open(id: string) {
     <view v-if="forum.error && forum.listStatus === 'success'" class="notice notice-error">{{ forum.error }}</view>
     <button class="fab" role="button" tabindex="0" aria-label="发帖" @click="compose" @keydown="activateOnKey($event, compose)"><AppIcon name="add" /></button>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped lang="scss">

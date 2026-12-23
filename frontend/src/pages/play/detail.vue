@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -115,7 +118,7 @@ async function cancel() {
 </script>
 
 <template>
-  <view :class="['app-shell', 'no-tabs', 'detail-page', { 'with-action': item && !closed && (!full || item.joined) }]">
+  <view v-if="legacyReady" :class="['app-shell', 'no-tabs', 'detail-page', { 'with-action': item && !closed && (!full || item.joined) }]">
     <AppHeader title="约球详情" backable :action="owner && !closed && !busy ? '编辑安排' : undefined"
       @action="go('/pages/play/create', { id })" />
     <LoadingState v-if="loading" />
@@ -146,6 +149,7 @@ async function cancel() {
       <BottomAction v-if="!closed && (!full || item.joined)"><button :disabled="busy" :class="['btn btn-block', item.joined ? 'btn-secondary' : 'btn-primary']" @click="toggleJoin">{{ item.joined ? '退出约球' : store.signedIn ? '加入约球' : '登录后加入' }}</button></BottomAction>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

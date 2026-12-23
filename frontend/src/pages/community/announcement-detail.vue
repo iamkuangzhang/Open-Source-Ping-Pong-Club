@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useOrganizationBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useOrganizationBoundary()
 import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
@@ -43,7 +46,7 @@ onShow(() => {
 })
 </script>
 <template>
-  <view class="app-shell no-tabs article-page">
+  <view v-if="legacyReady" class="app-shell no-tabs article-page">
     <AppHeader title="公告" backable />
     <LoadingState v-if="loading" text="正在加载公告" />
     <EmptyState v-else-if="problem === 'members'" title="仅正式成员可查看"
@@ -62,6 +65,7 @@ onShow(() => {
       <text class="article-content">{{ item.content }}</text>
     </article>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 <style scoped>
 article{padding:1.5rem 0}

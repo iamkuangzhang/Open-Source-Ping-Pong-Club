@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import EntryCheck from '../../components/EntryCheck.vue'
+import { useCompetitionBoundary } from '../../services/organizationEntry'
+const { legacyReady, legacyError, retryLegacy } = useCompetitionBoundary()
 import { computed, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppHeader from '../../components/AppHeader.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
@@ -35,7 +38,37 @@ onLoad((query) => {
   store.error = ''
   id.value = String(query?.id || '')
 })
-onShow(() => { void load() })
+let monitor: ReturnType<typeof setInterval> | undefined
+let checkingProgress = false
+let visit = 0
+function stopMonitoring() {
+  visit++
+  if (monitor !== undefined) clearInterval(monitor)
+  monitor = undefined
+}
+onShow(() => {
+  stopMonitoring()
+  void load()
+  monitor = setInterval(() => { void refreshProgress() }, 4000)
+})
+onHide(stopMonitoring)
+onUnload(stopMonitoring)
+
+async function refreshProgress() {
+  const current = detail.value
+  if (!current || loading.value || checkingProgress || store.loading
+      || !['READY','RUNNING','RESULT_CONFIRMING'].includes(current.status)) return
+  const ticket = visit
+  checkingProgress = true
+  try {
+    const live = await api.get<{ status: string; completed_matches: number }>(`/admin/competitions/${current.id}`)
+    if (ticket !== visit || store.loading || detail.value?.id !== current.id) return
+    const completed = store.schedule.filter(match => match.status === 'COMPLETED').length
+    if (live.status !== current.status || live.completed_matches !== completed) await load()
+  } catch {
+    // Keep the last confirmed state on transient failures; the next check can recover.
+  } finally { checkingProgress = false }
+}
 
 async function load() {
   loading.value = true
@@ -212,7 +245,7 @@ async function command(action: Parameters<typeof store.competitionCommand>[0]) {
 </script>
 
 <template>
-  <view class="app-shell no-tabs">
+  <view v-if="legacyReady" class="app-shell no-tabs">
     <AppHeader title="赛事管理" backable />
     <LoadingState v-if="loading" text="正在加载赛事" />
     <ErrorState v-else-if="loadError" title="无法打开赛事" :description="loadError" @retry="load" />
@@ -257,6 +290,7 @@ async function command(action: Parameters<typeof store.competitionCommand>[0]) {
       </view>
     </template>
   </view>
+  <EntryCheck v-else :error="legacyError" @retry="retryLegacy" />
 </template>
 
 <style scoped>

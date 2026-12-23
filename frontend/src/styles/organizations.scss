@@ -1,0 +1,51 @@
+.org-page { overflow-wrap: anywhere; }
+.org-section { margin-top: 1rem; }
+.org-surface { display: block; border: 1px solid #dae4de; background: #fff; border-radius: .875rem; padding: .95rem; }
+.org-section-head, .org-search, .org-actions, .org-summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.org-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: .75rem; }
+.org-summary { flex-wrap: wrap; }
+.org-search .input, .org-copy { flex: 1; min-width: 0; }
+.org-row { width: 100%; display: flex; text-align: left; padding: .8rem 0; align-items: center; justify-content: space-between; gap: .5rem; background: transparent; white-space: normal; }
+.org-row + .org-row, .org-item + .org-item { border-top: 1px solid #e0e8e2; }
+.org-row::after { border: 0; }
+.org-item { padding: .7rem 0; }
+.org-item:first-child { padding-top: 0; }
+.org-item:last-child { padding-bottom: 0; }
+.org-title, .org-heading, .org-name, .org-note, .org-state { display: block; line-height: 1.45; }
+.org-title { font-size: 1.45rem; color: #123f33; font-weight: 800; }
+.org-heading { font-size: 1.06rem; font-weight: 750; }
+.org-name { font-size: 1rem; font-weight: 700; }
+.org-note { font-size: .875rem; color: #4e6258; margin-top: .25rem; }
+.org-state { font-size: .875rem; color: #235547; font-weight: 650; margin-top: .32rem; }
+.org-description { display: block; margin-top: .7rem; line-height: 1.55; white-space: pre-wrap; }
+.org-page button.btn, .org-page .input, .org-page .org-picker { min-height: 3rem; }
+.org-picker { display: flex; align-items: center; justify-content: space-between; }
+.org-empty { margin-bottom: .75rem; }
+.org-task { padding: 1rem; }
+.org-task-head { display: flex; align-items: flex-start; gap: .75rem; }
+.org-emblem { flex: 0 0 auto; display: flex; width: 2.35rem; height: 2.35rem; align-items: center; justify-content: center; border-radius: .7rem; background: #edf3ee; }
+.org-task-action, .org-task-head + .org-search { margin-top: .85rem; }
+.org-chip { display: inline-block; margin-top: .35rem; max-width: 100%; border-radius: .45rem; padding: .13rem .45rem;
+  background: #edf3ee; color: #215447; font-size: .875rem; font-weight: 650; line-height: 1.45; }
+.org-chip.waiting, .org-pending { color: #675218; background: #f9f4e3; }
+.org-pending { margin-top: .65rem; padding: .85rem; border-radius: .75rem; }
+.org-pending .org-note { color: #675218; }
+.org-list .org-row { justify-content: flex-start; }
+.org-page .input, .org-page .textarea { font-size: 1rem; }
+.org-search .btn { flex: 0 0 auto; }
+.org-page .btn:focus-visible { outline: 2px solid #287963; outline-offset: 2px; }
+.org-results .org-section-head { align-items: baseline; }
+.org-result-term { min-width: 0; max-width: 55%; color: #4e6258; font-size: .875rem; overflow-wrap: anywhere; text-align: right; }
+.org-list { padding: .35rem .7rem; }
+.org-list button.org-row { padding: .75rem .2rem; min-height: 3rem; }
+.org-list button.org-row.current-org { padding-inline: .68rem; border-radius: .65rem; background: #f0f5f1; }
+.org-badges { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.org-chip.current { background: #173f35; color: #fff; }
+.org-chip.rejected { background: #f8eee9; color: #844b35; }
+.org-detail-actions .btn { gap: .4rem; }
+.org-page .org-leave { color: #963d36; }
+.org-context { padding: .9rem 1rem; border: 1px solid #d8e5dd; border-radius: .875rem; background: #eef4ef; }
+.org-context-meta { margin-top: 0; }
+.org-context-title { display: block; margin-top: .2rem; font-size: 1.18rem; font-weight: 800; line-height: 1.35; color: #123f33; }
+.org-context .org-chip { background: #e2ede5; }
+.workspace-actions button.org-row { padding-inline: .35rem; }

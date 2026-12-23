@@ -6,6 +6,7 @@ import org.opensourcepingpong.competition.CompetitionStateMachine;
 import org.opensourcepingpong.competition.CompetitionStatus;
 import org.opensourcepingpong.competition.GroupStandingsService;
 import org.opensourcepingpong.organization.AuthorizationService;
+import org.opensourcepingpong.organization.OrganizationScope;
 import org.opensourcepingpong.organization.Permission;
 import org.opensourcepingpong.rating.domain.RatingCalculator;
 import org.opensourcepingpong.rating.domain.RatingChange;
@@ -35,7 +36,7 @@ public class RatingSettlementService {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public SettlementPreview preview(UUID operator, UUID id) {
     authorization.require(operator, Permission.COMPETITION_FINALIZE);
-    var competition = one("select title,competition_type,status from competitions where id=?", id, "COMPETITION_NOT_FOUND");
+    var competition = competition("select title,competition_type,status from competitions where id=? and organization_id=?", id);
     String status = (String) competition.get("status"), type = (String) competition.get("competition_type");
     if (!Set.of("RUNNING", "RESULT_CONFIRMING").contains(status)) {
       throw new BusinessException(HttpStatus.CONFLICT, "COMPETITION_INVALID_STATE", "赛事尚未进入比赛阶段或已锁定");
@@ -63,14 +64,15 @@ public class RatingSettlementService {
     if ("RATED".equals(type)) {
       var accounts = new HashMap<UUID, RatingEstimate>();
       jdbc.query("""
-          select m.user_id, p.nickname, r.current_rating from memberships m
-          join user_profiles p on p.user_id=m.user_id left join rating_accounts r on r.user_id=m.user_id
-          where m.status='ACTIVE' and exists (select 1 from matches x where x.competition_id=? and m.user_id in (x.player_a_user_id,x.player_b_user_id))
+          select m.user_id, p.nickname, r.current_rating from competition_active_members m
+          join user_profiles p on p.user_id=m.user_id
+          left join rating_accounts r on r.user_id=m.user_id and r.organization_id=m.organization_id
+          where m.organization_id=? and exists (select 1 from matches x where x.competition_id=? and m.user_id in (x.player_a_user_id,x.player_b_user_id))
           """, rs -> {
             UUID user = rs.getObject("user_id", UUID.class);
             Integer rating = rs.getObject("current_rating", Integer.class);
             accounts.put(user, new RatingEstimate(user, rs.getString("nickname"), rating, rating));
-          }, id);
+          }, OrganizationScope.current().id(), id);
       for (var match : jdbc.queryForList(MATCH_QUERY, id)) {
         UUID a = (UUID) match.get("player_a_user_id"), b = (UUID) match.get("player_b_user_id");
         if (!accounts.containsKey(a) || !accounts.containsKey(b)) continue;
@@ -99,7 +101,7 @@ public class RatingSettlementService {
   @Transactional
   public void finalizeCompetition(UUID operator, UUID competitionId) {
     authorization.require(operator, Permission.COMPETITION_FINALIZE);
-    var competition = one("select competition_type,status from competitions where id=? for update", competitionId, "COMPETITION_NOT_FOUND");
+    var competition = competition("select competition_type,status from competitions where id=? and organization_id=? for update", competitionId);
     var prior = jdbc.queryForList("select status from rating_settlements where competition_id=?", competitionId);
     if (!prior.isEmpty() && "COMPLETED".equals(prior.getFirst().get("status"))
         && "FINISHED".equals(competition.get("status"))) return;
@@ -117,20 +119,24 @@ public class RatingSettlementService {
       jdbc.update("update rating_settlements set status='PROCESSING' where id=?", settlementId);
     }
     if ("RATED".equals(competition.get("competition_type"))) {
+      var scope = OrganizationScope.current();
+      var membershipTable = scope.legacy() ? "memberships" : "org_memberships";
+      var activeFilter = scope.legacy() ? "m.status='ACTIVE'" : "m.left_at is null and m.organization_id=?";
       jdbc.queryForList("""
-          select m.user_id from memberships m where m.status='ACTIVE' and exists (
+          select m.user_id from %s m where %s and exists (
             select 1 from matches x where x.competition_id=? and x.status='COMPLETED'
               and x.rating_eligible and x.result_type in ('NORMAL','RETIREMENT')
               and m.user_id in (x.player_a_user_id,x.player_b_user_id))
           order by m.user_id for share of m
-          """, UUID.class, competitionId);
+          """.formatted(membershipTable,activeFilter), UUID.class,
+          scope.legacy() ? new Object[]{competitionId} : new Object[]{scope.id(),competitionId});
       jdbc.queryForList("""
-          select r.user_id from rating_accounts r where exists (
+          select r.user_id from rating_accounts r where r.organization_id=? and exists (
             select 1 from matches x where x.competition_id=? and x.status='COMPLETED'
               and x.rating_eligible and x.result_type in ('NORMAL','RETIREMENT')
               and r.user_id in (x.player_a_user_id,x.player_b_user_id))
           order by r.user_id for update of r
-          """, UUID.class, competitionId);
+          """, UUID.class, scope.id(), competitionId);
       var matches = jdbc.queryForList(MATCH_QUERY, competitionId);
       for (var match : matches) settleMatch(settlementId, competitionId, match);
     }
@@ -139,10 +145,10 @@ public class RatingSettlementService {
     jdbc.update("update competitions set status=?,updated_at=now(),version=version+1 where id=?",
         CompetitionStateMachine.next(CompetitionStatus.RESULT_CONFIRMING, "finalize").name(), competitionId);
     jdbc.update("""
-        insert into notifications(id,user_id,notification_type,title,content,related_type,related_id)
-        select gen_random_uuid(),user_id,'COMPETITION_RESULT','赛事结果已确认','请查看最终赛果与个人积分记录。','COMPETITION',competition_id
+        insert into notifications(id,organization_id,user_id,notification_type,title,content,related_type,related_id)
+        select gen_random_uuid(),?,user_id,'COMPETITION_RESULT','赛事结果已确认','请查看最终赛果与个人积分记录。','COMPETITION',competition_id
         from competition_entries where competition_id=? and status='APPROVED'
-        """, competitionId);
+        """, OrganizationScope.current().id(), competitionId);
     jdbc.update("""
         insert into audit_logs(id,operator_user_id,action,target_type,target_id,before_json,after_json)
         values (?,?,'COMPETITION_FINALIZED','COMPETITION',?,jsonb_build_object('status','RESULT_CONFIRMING'),
@@ -163,17 +169,22 @@ public class RatingSettlementService {
     ledger(settlementId,competitionId,matchId,a,b,ar,change.deltaA(),change.afterA(),aWon?"WIN":"LOSS",stageOrder,roundNumber,matchNumber);
     ledger(settlementId,competitionId,matchId,b,a,br,change.deltaB(),change.afterB(),aWon?"LOSS":"WIN",stageOrder,roundNumber,matchNumber);
   }
-  private boolean active(UUID user) { return jdbc.queryForList("select id from memberships where user_id=? and status='ACTIVE'",user).size()==1; }
+  private boolean active(UUID user) { return Boolean.TRUE.equals(jdbc.queryForObject("""
+      select exists(select 1 from competition_active_members where organization_id=? and user_id=?)
+      """,Boolean.class,OrganizationScope.current().id(),user)); }
   private Map<UUID,Map<String,Object>> lockedAccounts(UUID a, UUID b) {
     var ids = new ArrayList<>(List.of(a, b));
     ids.sort(Comparator.comparing(UUID::toString));
-    var rows = jdbc.queryForList("select user_id,current_rating from rating_accounts where user_id in (?,?) order by user_id for update", ids.get(0), ids.get(1));
+    var rows = jdbc.queryForList("select user_id,current_rating from rating_accounts where organization_id=? and user_id in (?,?) order by user_id for update", OrganizationScope.current().id(),ids.get(0), ids.get(1));
     if (rows.size() != 2) throw new BusinessException(HttpStatus.NOT_FOUND, "RATING_ACCOUNT_NOT_FOUND", "rating account not found");
     Map<UUID,Map<String,Object>> byUser = new HashMap<>();
     for (var row : rows) byUser.put((UUID) row.get("user_id"), row);
     return byUser;
   }
-  private void updateAccount(UUID user,int rating,boolean won) { jdbc.update("update rating_accounts set current_rating=?,highest_rating=greatest(highest_rating,?),rated_matches=rated_matches+1,wins=wins+?,losses=losses+?,version=version+1,updated_at=current_timestamp where user_id=?",rating,rating,won?1:0,won?0:1,user); }
-  private void ledger(UUID settlement,UUID competition,UUID match,UUID user,UUID opponent,int before,int delta,int after,String result,int stageOrder,int roundNumber,int matchNumber) { jdbc.update("insert into rating_ledger(id,user_id,source_type,source_id,competition_id,match_id,opponent_user_id,rating_before,rating_delta,rating_after,result,rule_version,settlement_id,stage_order,round_number,match_number) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",UUID.randomUUID(),user,"MATCH",match,competition,match,opponent,before,delta,after,result,"V1",settlement,stageOrder,roundNumber,matchNumber); }
-  private Map<String,Object> one(String sql,Object id,String code) { var rows=jdbc.queryForList(sql,id); if(rows.isEmpty()) throw new BusinessException(HttpStatus.NOT_FOUND,code,"resource not found"); return rows.getFirst(); }
+  private void updateAccount(UUID user,int rating,boolean won) { jdbc.update("update rating_accounts set current_rating=?,highest_rating=greatest(highest_rating,?),rated_matches=rated_matches+1,wins=wins+?,losses=losses+?,version=version+1,updated_at=current_timestamp where user_id=? and organization_id=?",rating,rating,won?1:0,won?0:1,user,OrganizationScope.current().id()); }
+  private void ledger(UUID settlement,UUID competition,UUID match,UUID user,UUID opponent,int before,int delta,int after,String result,int stageOrder,int roundNumber,int matchNumber) { jdbc.update("insert into rating_ledger(id,organization_id,user_id,source_type,source_id,competition_id,match_id,opponent_user_id,rating_before,rating_delta,rating_after,result,rule_version,settlement_id,stage_order,round_number,match_number) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",UUID.randomUUID(),OrganizationScope.current().id(),user,"MATCH",match,competition,match,opponent,before,delta,after,result,"V1",settlement,stageOrder,roundNumber,matchNumber); }
+  private Map<String,Object> competition(String sql,UUID id) {
+    return jdbc.queryForList(sql,id,OrganizationScope.current().id()).stream().findFirst().orElseThrow(
+        () -> new BusinessException(HttpStatus.NOT_FOUND,"COMPETITION_NOT_FOUND","当前组织内没有此赛事"));
+  }
 }

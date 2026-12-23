@@ -10,4 +10,9 @@ onLaunch(() => store.initApi())
 
 <style lang="scss">
 page { background: #f5f6f4; }
+
+/* #ifdef H5 */
+/* The runtime preloads an unused navigation shadow from its CDN after three seconds. */
+body::after { animation: none !important; }
+/* #endif */
 </style>
